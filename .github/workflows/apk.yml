@@ -70,7 +70,13 @@ jobs:
         working-directory: android-app/android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease
+          # Maven Central a veces responde 429 (demasiadas peticiones): se reintenta.
+          for intento in 1 2 3 4; do
+            ./gradlew --no-daemon assembleRelease && exit 0
+            echo "Intento $intento fallido; reintentando en 40 s..."
+            sleep 40
+          done
+          exit 1
 
       - name: Firmar
         env:
