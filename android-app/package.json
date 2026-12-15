@@ -1,0 +1,16 @@
+{
+  "name": "hydra-android",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Envoltorio de Android (Capacitor) para la app web de Hydra",
+  "dependencies": {
+    "@capacitor/android": "^7.0.0",
+    "@capacitor/core": "^7.0.0",
+    "@capacitor/local-notifications": "^7.0.0",
+    "@capacitor/status-bar": "^7.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^3.0.5",
+    "@capacitor/cli": "^7.0.0"
+  }
+}

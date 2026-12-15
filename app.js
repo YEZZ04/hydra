@@ -1,6 +1,7 @@
 'use strict';
 
 const STORE = 'hydra:v1';
+const CIRC = 540.35;
 const DEFAULTS = {
   profile: { peso: 68, altura: 170, edad: 29, genero: 'Mujer', modo: 'auto', meta: 2.4, acepto: false },
   ready: false,          // true una vez guardada la meta
@@ -26,6 +27,13 @@ function load() {
 let state = load();
 let draft = null; // perfil en edición, se guarda al confirmar
 const save = () => localStorage.setItem(STORE, JSON.stringify(state));
+const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// Dentro de la app de Android (Capacitor) los avisos son nativos y suenan con la app cerrada.
+const Cap = window.Capacitor;
+const native = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
+const LN = native ? Cap.Plugins.LocalNotifications : null;
+let nativePerm = 'prompt'; // 'granted' | 'denied' | 'prompt'
 
 /* ---------- Cálculos ---------- */
 
@@ -71,12 +79,19 @@ function nextReminder(now = new Date()) {
 }
 
 const hhmm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-const reminderBody = () => {
+
+// El mensaje cambia según cuánto falta, para que no suene siempre igual.
+function reminderBody() {
   const t = today();
-  return t.ml >= t.goal
-    ? `Ya cumpliste tu meta de ${fmt(t.goal)} ml.`
-    : `Llevás ${fmt(t.ml)} de ${fmt(t.goal)} ml. Un vaso ahora y seguís en ritmo.`;
-};
+  const falta = Math.max(0, t.goal - t.ml);
+  const pct = t.ml / t.goal;
+  if (!falta) return `Ya cumpliste tu meta de ${fmt(t.goal)} ml. Un sorbo más si tenés sed.`;
+  if (pct < 0.6) return `Llevás ${fmt(t.ml)} de ${fmt(t.goal)} ml. Un vaso ahora y seguís en ritmo.`;
+  if (pct < 0.85) return `Vas muy bien, te faltan ${fmt(falta)} ml para tu meta.`;
+  return `Ya casi llegás: solo ${fmt(falta)} ml más.`;
+}
+const TITULOS = ['Hora de un vaso de agua', 'Un sorbo y seguís', 'Tu cuerpo te lo agradece'];
+let avisosEnviados = 0;
 
 /* ---------- Íconos ---------- */
 
@@ -125,7 +140,7 @@ function scales() {
         .join('');
     }
   }
-  return `<svg class="backdrop" aria-hidden="true" viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice">${out}</svg>`;
+  return `<svg class="backdrop cover-art" aria-hidden="true" viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice">${out}</svg>`;
 }
 
 function waves() {
@@ -147,10 +162,12 @@ const glow = (style, color, alpha, stop = 62) =>
 
 /* ---------- Componentes ---------- */
 
-const tabs = (current) => `<nav class="tabs glass" aria-label="Secciones">${[
+// La barra vive fuera de las pantallas: así la píldora se desliza entre secciones.
+const TAB_ROUTES = ['hoy', 'logros', 'avisos'];
+const tabs = () => `<nav class="tabs glass hidden" aria-label="Secciones"><span class="tab-pill" aria-hidden="true"></span>${[
   ['hoy', 'drop', 'Hoy'], ['logros', 'medal', 'Logros'], ['avisos', 'bell', 'Avisos'], ['meta', 'user', 'Perfil']
 ].map(([route, icon, label]) =>
-  `<a class="tab" href="#/${route}"${route === current ? ' aria-current="page"' : ''}>${svg(22, PATHS[icon])}${label}</a>`).join('')}</nav>`;
+  `<a class="tab" href="#/${route}" data-tab="${route}">${svg(22, PATHS[icon])}${label}</a>`).join('')}</nav>`;
 
 const backLink = (route) => `<a class="icon-btn glass" href="#/${route}" aria-label="Volver">${svg(18, PATHS.back, { width: 2.2 })}</a>`;
 
@@ -197,44 +214,44 @@ const screens = {
       </div>
       <div class="glass card goal-card">
         ${segmented('modo', [['auto', 'Automática'], ['propia', 'Personalizada']], p.modo, 'wide')}
-        ${propia ? `<div style="display:flex;flex-direction:column;align-items:center;gap:6px">
+        ${propia ? `<div class="swap" style="display:flex;flex-direction:column;align-items:center;gap:6px">
           <span class="kicker">TU META PERSONALIZADA</span>
           <div style="width:100%;display:flex;align-items:center;justify-content:space-between">
             <button type="button" class="step" data-action="ajustar" data-value="-0.1" aria-label="Restar 100 ml">${svg(18, PATHS.minus, { width: 2.4 })}</button>
             <span class="big" aria-live="polite">${litros(meta)} L</span>
             <button type="button" class="step" data-action="ajustar" data-value="0.1" aria-label="Sumar 100 ml">${svg(18, PATHS.plus, { width: 2.4 })}</button>
           </div>
-          <span class="note">≈ ${vasos(meta)} vasos de 240 ml · de 0,5 a 6 L</span>
-        </div>` : `<div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 4px">
+          <span class="note" data-vasos>≈ ${vasos(meta)} vasos de 240 ml · de 0,5 a 6 L</span>
+        </div>` : `<div class="swap" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 4px">
           <div style="display:flex;flex-direction:column;gap:6px">
             <span class="kicker">META ESTIMADA</span>
             <span class="big" data-auto-liters>${litros(autoGoal(p))} L</span>
             <span class="note" data-auto-note>≈ ${vasos(autoGoal(p))} vasos de 240 ml · según tus datos</span>
           </div>
-          <svg aria-hidden="true" width="56" height="74" viewBox="0 0 64 84" fill="none"><path d="M32 4 C 20 24 6 40 6 56 a 26 26 0 0 0 52 0 C 58 40 44 24 32 4 Z" stroke="#7dd3fc" stroke-width="1.6" fill="rgba(125,211,252,.12)"/><path d="M12 58 c 6 -5 12 -5 20 0 s 14 5 20 0" stroke="#bae6fd" stroke-width="1.4" stroke-linecap="round"/><path d="M16 68 c 5 -4 10 -4 16 0 s 11 4 16 0" stroke="#bae6fd" stroke-opacity=".6" stroke-width="1.2" stroke-linecap="round"/></svg>
+          <svg class="drop-art" aria-hidden="true" width="56" height="74" viewBox="0 0 64 84" fill="none"><path d="M32 4 C 20 24 6 40 6 56 a 26 26 0 0 0 52 0 C 58 40 44 24 32 4 Z" stroke="#7dd3fc" stroke-width="1.6" fill="rgba(125,211,252,.12)"/><path d="M12 58 c 6 -5 12 -5 20 0 s 14 5 20 0" stroke="#bae6fd" stroke-width="1.4" stroke-linecap="round"/><path d="M16 68 c 5 -4 10 -4 16 0 s 11 4 16 0" stroke="#bae6fd" stroke-opacity=".6" stroke-width="1.2" stroke-linecap="round"/></svg>
         </div>`}
       </div>
-      ${propia ? `<div class="warning">
+      ${propia ? `<div class="warning swap">
         <div style="display:flex;gap:10px;align-items:flex-start"><span style="flex-shrink:0;margin-top:1px">${svg(18, PATHS.warn, { stroke: '#fcd34d' })}</span>
           <p>Esta meta la definís vos y queda <b>bajo tu responsabilidad</b>. Si seguís un plan propio por motivos médicos, deportivos u otros, te recomendamos acordarlo con un profesional.</p></div>
         <label class="accept"><input type="checkbox" data-field="acepto"${p.acepto ? ' checked' : ''}> Entiendo y acepto</label>
       </div>` : ''}
-      ${bloqueado
-        ? '<button type="button" class="primary disabled" disabled>Aceptá el aviso para guardar</button>'
-        : '<button type="button" class="primary" data-action="guardar">Guardar y empezar</button>'}
+      <button type="button" class="primary${bloqueado ? ' disabled' : ''}" data-save ${bloqueado ? 'disabled' : 'data-action="guardar"'}>${bloqueado ? 'Aceptá el aviso para guardar' : 'Guardar y empezar'}</button>
       ${propia ? '' : '<p class="disclaimer">Es una estimación orientativa. Si tenés una condición médica, consultá a tu médico.</p>'}
     </div>
   </div>`;
   },
 
-  hoy: () => {
+  hoy: (animate) => {
     const t = today();
     const pct = Math.min(1, t.ml / t.goal);
-    const circ = 540.35;
     const falta = Math.max(0, t.goal - t.ml);
     const next = nextReminder();
     const a = state.avisos;
     const n = streak();
+    // Al entrar, el anillo y la cifra parten de cero y se llenan (ver paintHoy).
+    const shown = animate ? 0 : t.ml;
+    const arc = animate ? 0 : pct * CIRC;
     const date = new Intl.DateTimeFormat('es', { weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
     const add = (ml, icon, name) => `<button type="button" class="glass add" data-action="sumar" data-value="${ml}">
       ${svg(21, PATHS[icon], { width: 1.8, stroke: '#7dd3fc' })}<b>${ml} ml</b><small>${name}</small></button>`;
@@ -244,21 +261,21 @@ const screens = {
       <div class="today-head">
         <div style="display:flex;flex-direction:column;gap:4px"><span class="today-date">${date[0].toUpperCase() + date.slice(1)}</span><h1>Hoy</h1></div>
         <div style="display:flex;align-items:center;gap:8px">
-          <a class="streak glass" href="#/logros" aria-label="Racha de ${n} días, ver logros">${svg(16, PATHS.drop, { width: 2.2, stroke: '#7dd3fc' })}${n} ${n === 1 ? 'día' : 'días'}</a>
+          <a class="streak glass" data-streak-link href="#/logros" aria-label="Racha de ${n} días, ver logros">${svg(16, PATHS.drop, { width: 2.2, stroke: '#7dd3fc' })}<span data-streak>${n} ${n === 1 ? 'día' : 'días'}</span></a>
           <a class="icon-btn glass" href="#/avisos" aria-label="Avisos">${svg(18, PATHS.bell)}</a>
         </div>
       </div>
-      <div class="glass card-lg ring-card">
+      <div class="glass card-lg ring-card" data-ringcard>
         <div class="ring">
           <svg aria-hidden="true" width="200" height="200" viewBox="0 0 200 200">
             <circle cx="100" cy="100" r="86" fill="none" stroke="rgba(125,211,252,.14)" stroke-width="14"/>
-            ${pct > 0 ? `<circle cx="100" cy="100" r="86" fill="none" stroke="#7dd3fc" stroke-width="14" stroke-linecap="round" stroke-dasharray="${(pct * circ).toFixed(1)} ${circ}" transform="rotate(-90 100 100)"/>` : ''}
-            <path d="M44 128 c 10 -7 20 -7 30 0 s 20 7 30 0 s 20 -7 30 0 s 14 6 22 2" fill="none" stroke="#bae6fd" stroke-opacity=".35" stroke-width="1.4" stroke-linecap="round"/>
-            <path d="M52 142 c 9 -6 18 -6 27 0 s 18 6 27 0 s 18 -6 27 0 s 10 5 16 2" fill="none" stroke="#bae6fd" stroke-opacity=".2" stroke-width="1.2" stroke-linecap="round"/>
+            <circle class="ring-arc" data-ring cx="100" cy="100" r="86" fill="none" stroke="#7dd3fc" stroke-width="14" stroke-linecap="round" style="stroke-dasharray:${arc.toFixed(1)} ${CIRC};opacity:${arc > 0 ? 1 : 0}" transform="rotate(-90 100 100)"/>
+            <path class="wave wave-a" d="M44 128 c 10 -7 20 -7 30 0 s 20 7 30 0 s 20 -7 30 0 s 14 6 22 2" fill="none" stroke="#bae6fd" stroke-opacity=".35" stroke-width="1.4" stroke-linecap="round"/>
+            <path class="wave wave-b" d="M52 142 c 9 -6 18 -6 27 0 s 18 6 27 0 s 18 -6 27 0 s 10 5 16 2" fill="none" stroke="#bae6fd" stroke-opacity=".2" stroke-width="1.2" stroke-linecap="round"/>
           </svg>
-          <div class="ring-center" aria-live="polite"><span class="ring-ml">${fmt(t.ml)}</span><span class="ring-goal">de ${fmt(t.goal)} ml</span></div>
+          <div class="ring-center" aria-live="polite"><span class="ring-ml" data-ml>${fmt(shown)}</span><span class="ring-goal" data-goal>de ${fmt(t.goal)} ml</span></div>
         </div>
-        <div class="ring-foot"><span style="font-weight:600;color:var(--accent)">${Math.round(pct * 100)}% de tu meta</span><span style="color:var(--muted)">${falta ? `Faltan ${fmt(falta)} ml` : '¡Meta cumplida!'}</span></div>
+        <div class="ring-foot"><span data-pct style="font-weight:600;color:var(--accent)">${Math.round(pct * 100)}% de tu meta</span><span data-falta style="color:var(--muted)">${falta ? `Faltan ${fmt(falta)} ml` : '¡Meta cumplida!'}</span></div>
       </div>
       <div style="display:flex;flex-direction:column;gap:10px">
         <span class="label inset">Añadir</span>
@@ -273,7 +290,7 @@ const screens = {
         ${svg(16, PATHS.chevron, { width: 2.2, stroke: '#8fb3cc' })}
       </a>
     </div>
-  </div>${tabs('hoy')}`;
+  </div>`;
   },
 
   avisos: () => {
@@ -281,21 +298,21 @@ const screens = {
     const time = (key, label) => `<label class="row"><span>${label}</span><input class="field time" type="time" data-aviso="${key}" value="${a[key]}"></label>`;
     const toggle = (key, label, sub) => `<div class="row"><span class="row-text"><span>${label}</span><small>${sub}</small></span>
       <button type="button" class="switch" role="switch" aria-checked="${a[key]}" aria-label="${label}" data-action="alternar" data-value="${key}"><span class="knob"></span></button></div>`;
-    const permiso = 'Notification' in window && Notification.permission === 'default';
+    const permiso = native ? nativePerm !== 'granted' : 'Notification' in window && Notification.permission === 'default';
     return `<div class="screen">
     ${glow('width:440px;height:440px;left:-40px;top:-120px', '56,189,248', .32)}${waves()}
     <div class="content with-nav">
       <div style="display:flex;align-items:center;gap:14px">${backLink('hoy')}<h1>Avisos</h1></div>
       <div class="section">
-        <span class="label inset">Así se ve el aviso</span>
-        <div class="glass card preview">
+        <span class="label inset">Así se ve el aviso · toca para probarlo</span>
+        <button type="button" class="glass card preview" data-action="probar" aria-label="Probar el aviso: sonido y notificación">
           <span class="preview-icon"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="#7dd3fc" stroke-width="1.4" stroke-linecap="round"><path d="M2 16 C 6 8 14 6 18 10 C 21 13 18 17 15 15 C 13 14 14 11 16 12"/><path d="M2 21 c 4 -3 8 -3 12 0 s 8 3 10 0"/></svg></span>
           <span style="display:flex;flex-direction:column;gap:3px;flex:1">
             <span style="display:flex;justify-content:space-between;font-size:12px;color:var(--dim)"><span style="font-weight:600;letter-spacing:1px">HYDRA</span><span>ahora</span></span>
-            <span style="font-size:15px;font-weight:600;color:var(--title)">Hora de un vaso de agua</span>
+            <span style="font-size:15px;font-weight:600;color:var(--title)">${TITULOS[0]}</span>
             <span style="font-size:13px;line-height:1.4;color:var(--muted)">${reminderBody()}</span>
           </span>
-        </div>
+        </button>
       </div>
       ${permiso ? '<button type="button" class="primary" data-action="permiso">Activar notificaciones</button>' : ''}
       <div class="section">
@@ -312,7 +329,7 @@ const screens = {
         ${toggle('vibrar', 'Solo vibrar', 'Sin sonido en reuniones')}
       </div>
     </div>
-  </div>${tabs('avisos')}`;
+  </div>`;
   },
 
   logros: () => {
@@ -332,7 +349,7 @@ const screens = {
         : key === dayKey(now)
           ? `<span class="dot today">${Math.round(t.ml / t.goal * 100)}%</span>`
           : '<span class="dot"></span>';
-      return `<div class="day">${dot}<span>${letra}</span></div>`;
+      return `<div class="day" style="--i:${i}">${dot}<span>${letra}</span></div>`;
     }).join('');
     return `<div class="screen">
     ${glow('width:460px;height:460px;left:-150px;top:-60px', '56,189,248', .26)}
@@ -341,7 +358,7 @@ const screens = {
       <h1>Logros</h1>
       <div class="glass card-lg rank-card">
         <div style="display:flex;align-items:center;gap:16px">
-          <div style="width:88px;height:88px;flex-shrink:0">${rankArt(rank, 88)}</div>
+          <div class="medal" style="width:88px;height:88px;flex-shrink:0">${rankArt(rank, 88)}</div>
           <div style="display:flex;flex-direction:column;gap:2px;min-width:0">
             <span style="font-size:13px;color:var(--dim)">Tu rango actual</span>
             <span style="font-family:var(--display);font-weight:700;font-size:28px;line-height:34px;color:var(--title)">${rank.nombre}</span>
@@ -349,7 +366,7 @@ const screens = {
           </div>
         </div>
         <div style="display:flex;flex-direction:column;gap:8px">
-          <div class="bar"><div style="width:${progreso}%"></div></div>
+          <div class="bar"><div data-bar="${progreso}" style="width:0"></div></div>
           <span class="note">${sig ? `Faltan ${sig.dias - racha} días para llegar a ${sig.nombre}` : 'Llegaste al rango máximo. Mantené tu racha.'}</span>
         </div>
       </div>
@@ -371,13 +388,86 @@ const screens = {
         </div>`).join('')}</div>
       </div>
     </div>
-  </div>${tabs('logros')}`;
+  </div>`;
   }
 };
 
-/* ---------- Navegación y eventos ---------- */
+/* ---------- Movimiento ---------- */
 
 const app = document.getElementById('app');
+const q = (sel) => app.querySelector(sel);
+
+// Reinicia una animación de CSS sobre el mismo elemento.
+function bump(el, cls) {
+  if (!el || reduceMotion) return;
+  el.classList.remove(cls);
+  void el.offsetWidth;
+  el.classList.add(cls);
+}
+
+// Marca un botón como activo dentro de su grupo sin redibujar (así la transición se ve).
+function setPressed(button) {
+  button.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
+}
+
+const counters = new WeakMap();
+function countTo(el, to, ms = 900) {
+  cancelAnimationFrame(counters.get(el));
+  const from = Number(el.textContent.replace(/\./g, '')) || 0;
+  if (reduceMotion || from === to) { el.textContent = fmt(to); return; }
+  const t0 = performance.now();
+  const step = (now) => {
+    const k = Math.min(1, (now - t0) / ms);
+    el.textContent = fmt(Math.round(from + (to - from) * (1 - Math.pow(1 - k, 3))));
+    if (k < 1) counters.set(el, requestAnimationFrame(step));
+  };
+  counters.set(el, requestAnimationFrame(step));
+}
+
+// Actualiza la pantalla "Hoy" sobre el mismo DOM: el anillo y la cifra se animan solos.
+function paintHoy(pulse) {
+  const ring = q('[data-ring]');
+  if (!ring) return;
+  const t = today();
+  const pct = Math.min(1, t.ml / t.goal);
+  const falta = Math.max(0, t.goal - t.ml);
+  const n = streak();
+  ring.style.opacity = pct > 0 ? 1 : 0;
+  ring.style.strokeDasharray = `${(pct * CIRC).toFixed(1)} ${CIRC}`;
+  countTo(q('[data-ml]'), t.ml);
+  q('[data-goal]').textContent = `de ${fmt(t.goal)} ml`;
+  q('[data-pct]').textContent = `${Math.round(pct * 100)}% de tu meta`;
+  q('[data-falta]').textContent = falta ? `Faltan ${fmt(falta)} ml` : '¡Meta cumplida!';
+  const label = `${n} ${n === 1 ? 'día' : 'días'}`;
+  const chip = q('[data-streak]');
+  if (chip.textContent !== label) { chip.textContent = label; bump(q('[data-streak-link]'), 'pop'); }
+  q('[data-streak-link]').setAttribute('aria-label', `Racha de ${label}, ver logros`);
+  if (pulse) {
+    bump(q('.ring'), 'splash');
+    if (!falta) bump(q('[data-ringcard]'), 'celebrate');
+  }
+}
+
+function paintTabs(name) {
+  const bar = q('.tabs');
+  const i = TAB_ROUTES.indexOf(name);
+  bar.classList.toggle('hidden', i < 0);
+  bar.querySelectorAll('[data-tab]').forEach((a) => {
+    if (a.dataset.tab === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+  if (i >= 0) bar.querySelector('.tab-pill').style.transform = `translateX(${i * 80}px)`;
+}
+
+function paintSave() {
+  const b = q('[data-save]');
+  const blocked = draft.modo === 'propia' && !draft.acepto;
+  b.disabled = blocked;
+  b.classList.toggle('disabled', blocked);
+  b.textContent = blocked ? 'Aceptá el aviso para guardar' : 'Guardar y empezar';
+  if (blocked) b.removeAttribute('data-action'); else b.dataset.action = 'guardar';
+}
+
+/* ---------- Navegación y eventos ---------- */
 
 function route() {
   const name = location.hash.replace('#/', '');
@@ -385,22 +475,40 @@ function route() {
   return state.ready ? 'hoy' : 'portada';
 }
 
-// Redibuja conservando la posición de scroll y el foco.
-function render({ keep = true } = {}) {
-  const scroll = keep ? app.querySelector('.screen')?.scrollTop : 0;
+// Redibuja conservando la posición de scroll y el foco. Con animate, la pantalla entra con movimiento.
+function render({ keep = true, animate = false } = {}) {
+  const view = q('#view');
+  const name = route();
+  const scroll = keep ? view.querySelector('.screen')?.scrollTop : 0;
   const el = keep && app.contains(document.activeElement) ? document.activeElement : null;
   const focus = el?.dataset.action
     ? `[data-action="${el.dataset.action}"]${el.dataset.value ? `[data-value="${el.dataset.value}"]` : ''}`
     : null;
-  app.innerHTML = screens[route()]();
-  if (scroll) app.querySelector('.screen').scrollTop = scroll;
-  if (focus) app.querySelector(focus)?.focus({ preventScroll: true });
+  view.innerHTML = screens[name](animate);
+  const screen = view.firstElementChild;
+  if (animate) screen.classList.add('enter');
+  if (scroll) screen.scrollTop = scroll;
+  if (focus) view.querySelector(focus)?.focus({ preventScroll: true });
+  paintTabs(name);
+  // Dos cuadros después, para que el navegador vea el valor inicial y anime hacia el final.
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    view.querySelectorAll('[data-bar]').forEach((b) => { b.style.width = `${b.dataset.bar}%`; });
+    if (name === 'hoy' && animate) paintHoy(false);
+  }));
 }
 
 const actions = {
-  genero: (v) => { draft.genero = v; },
+  genero: (v, b) => { draft.genero = v; setPressed(b); return false; },
   modo: (v) => { draft.modo = v; },
-  ajustar: (v) => { draft.meta = clamp(Math.round((draft.meta + Number(v)) * 10) / 10, 0.5, 6); },
+  ajustar: (v) => {
+    draft.meta = clamp(Math.round((draft.meta + Number(v)) * 10) / 10, 0.5, 6);
+    const ml = Math.round(draft.meta * 1000);
+    const big = q('.goal-card .big');
+    big.textContent = `${litros(ml)} L`;
+    q('[data-vasos]').textContent = `≈ ${Math.round(ml / 240)} vasos de 240 ml · de 0,5 a 6 L`;
+    bump(big, 'pop');
+    return false;
+  },
   guardar: () => {
     state.profile = { ...draft };
     state.ready = true;
@@ -408,22 +516,38 @@ const actions = {
     if (state.days[key]) state.days[key].goal = goalOf(state.profile);
     save();
     location.hash = '#/hoy';
+    return false;
   },
   sumar: (v) => {
     const t = today();
     state.days[dayKey(new Date())] = { ml: t.ml + Number(v), goal: t.goal };
     save();
+    paintHoy(true);
+    schedule(); // el próximo aviso toma el progreso nuevo
+    return false;
   },
-  intervalo: (v) => { state.avisos.intervalo = Number(v); save(); schedule(); },
-  alternar: (v) => { state.avisos[v] = !state.avisos[v]; save(); schedule(); },
-  permiso: () => { Notification.requestPermission().then(() => render()); }
+  intervalo: (v, b) => { state.avisos.intervalo = Number(v); save(); schedule(); setPressed(b); return false; },
+  alternar: (v, b) => {
+    state.avisos[v] = !state.avisos[v];
+    save(); schedule();
+    b.setAttribute('aria-checked', String(state.avisos[v]));
+    return false;
+  },
+  permiso: () => {
+    if (native) {
+      LN.requestPermissions().then((r) => { nativePerm = r.display; render(); schedule(); });
+    } else {
+      Notification.requestPermission().then(() => render());
+    }
+    return false;
+  },
+  probar: (v, b) => { bump(b, 'pop'); if (native) testNative(); else remind(); return false; }
 };
 
 app.addEventListener('click', (e) => {
   const button = e.target.closest('[data-action]');
-  if (!button) return;
-  actions[button.dataset.action](button.dataset.value);
-  render();
+  if (!button || button.disabled) return;
+  if (actions[button.dataset.action](button.dataset.value, button) !== false) render();
 });
 
 app.addEventListener('input', (e) => {
@@ -431,55 +555,152 @@ app.addEventListener('input', (e) => {
   if (!key || key === 'acepto') return;
   draft[key] = e.target.value;
   // Actualiza solo la estimación para no perder el cursor.
-  const big = app.querySelector('[data-auto-liters]');
+  const big = q('[data-auto-liters]');
   if (!big) return;
   big.textContent = `${litros(autoGoal(draft))} L`;
-  app.querySelector('[data-auto-note]').textContent = `≈ ${Math.round(autoGoal(draft) / 240)} vasos de 240 ml · según tus datos`;
+  q('[data-auto-note]').textContent = `≈ ${Math.round(autoGoal(draft) / 240)} vasos de 240 ml · según tus datos`;
 });
 
 app.addEventListener('change', (e) => {
   const { field, aviso } = e.target.dataset;
-  if (field === 'acepto') { draft.acepto = e.target.checked; render(); }
+  if (field === 'acepto') { draft.acepto = e.target.checked; paintSave(); }
   if (aviso && e.target.value) { state.avisos[aviso] = e.target.value; save(); schedule(); }
 });
 
-window.addEventListener('hashchange', () => { draft = null; render({ keep: false }); });
+window.addEventListener('hashchange', () => { draft = null; render({ keep: false, animate: true }); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && route() !== 'meta') render(); });
 
-/* ---------- Avisos (mientras la app está abierta) ---------- */
+/* ---------- Sonido y avisos (mientras la app está abierta) ---------- */
+
+let audioCtx;
+function audio() {
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  if (!Ctx) return null;
+  audioCtx = audioCtx || new Ctx();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  return audioCtx;
+}
+// Los navegadores solo dejan sonar tras un toque: se prepara el audio en el primero.
+document.addEventListener('pointerdown', audio, { passive: true });
+
+// Tono "ola": un oleaje suave que sube y baja, con dos gotas encima.
+function playTone() {
+  const ctx = audio();
+  if (!ctx) return;
+  const now = ctx.currentTime + 0.02;
+  const out = ctx.createGain();
+  out.gain.value = 0.9;
+  out.connect(ctx.destination);
+
+  const len = Math.floor(ctx.sampleRate * 2);
+  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+  const data = buf.getChannelData(0);
+  for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+  const noise = ctx.createBufferSource();
+  noise.buffer = buf;
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.Q.value = 0.8;
+  lp.frequency.setValueAtTime(250, now);
+  lp.frequency.exponentialRampToValueAtTime(1300, now + 0.9);
+  lp.frequency.exponentialRampToValueAtTime(220, now + 1.8);
+  const swell = ctx.createGain();
+  swell.gain.setValueAtTime(0.0001, now);
+  swell.gain.exponentialRampToValueAtTime(0.1, now + 0.8);
+  swell.gain.exponentialRampToValueAtTime(0.0001, now + 1.8);
+  noise.connect(lp).connect(swell).connect(out);
+  noise.start(now);
+  noise.stop(now + 2);
+
+  [[0.7, 784], [0.98, 1047]].forEach(([delay, freq]) => {
+    const t = now + delay;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(freq * 0.62, t);
+    osc.frequency.exponentialRampToValueAtTime(freq, t + 0.1);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.2, t + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.7);
+    osc.connect(gain).connect(out);
+    osc.start(t);
+    osc.stop(t + 0.75);
+  });
+}
 
 let timer;
 
-function wave() {
-  const Ctx = window.AudioContext || window.webkitAudioContext;
-  if (!Ctx) return;
-  const ctx = new Ctx();
-  const osc = ctx.createOscillator();
-  const gain = ctx.createGain();
-  osc.frequency.setValueAtTime(330, ctx.currentTime);
-  osc.frequency.linearRampToValueAtTime(520, ctx.currentTime + 0.7);
-  gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-  gain.gain.exponentialRampToValueAtTime(0.15, ctx.currentTime + 0.3);
-  gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 1.2);
-  osc.connect(gain).connect(ctx.destination);
-  osc.start();
-  osc.stop(ctx.currentTime + 1.3);
-  osc.onended = () => ctx.close();
-}
-
 async function remind() {
   const a = state.avisos;
-  if (a.vibrar) navigator.vibrate?.([200, 100, 200]);
-  else if (a.sonido) wave();
+  const visible = document.visibilityState === 'visible';
+  if (a.vibrar) navigator.vibrate?.([120, 80, 120]);
+  else if (a.sonido) playTone();
   if ('Notification' in window && Notification.permission === 'granted') {
     const reg = await navigator.serviceWorker?.getRegistration();
-    const options = { body: reminderBody(), icon: 'icons/icon-192.png', tag: 'hydra', silent: a.vibrar || !a.sonido };
-    if (reg) reg.showNotification('Hora de un vaso de agua', options);
-    else new Notification('Hora de un vaso de agua', options);
+    const title = TITULOS[avisosEnviados++ % TITULOS.length];
+    // Con la app a la vista suena el tono de Hydra; si no, el sistema usa el suyo.
+    const options = { body: reminderBody(), icon: 'icons/icon-192.png', tag: 'hydra', renotify: true, vibrate: [120, 80, 120], silent: visible || a.vibrar || !a.sonido };
+    if (reg) reg.showNotification(title, options);
+    else new Notification(title, options);
   }
 }
 
+/* ---------- Avisos nativos (Android) ---------- */
+
+// Un canal por modo: en Android el sonido lo fija el canal, no cada aviso.
+const CANALES = { ola: 'hydra-ola-v1', vibrar: 'hydra-vibrar-v1', silencio: 'hydra-silencio-v1' };
+const GENERICOS = ['Un vaso ahora y seguís en ritmo.', 'Tu cuerpo te lo agradece, tomá un poco.', 'Un sorbo de agua y seguís.'];
+const canalActual = () => (state.avisos.vibrar ? CANALES.vibrar : state.avisos.sonido ? CANALES.ola : CANALES.silencio);
+
+async function initNative() {
+  try {
+    await LN.createChannel({ id: CANALES.ola, name: 'Avisos con sonido de ola', description: 'Recordatorios para tomar agua', importance: 4, sound: 'ola.wav', vibration: true, visibility: 1 });
+    await LN.createChannel({ id: CANALES.vibrar, name: 'Avisos solo con vibración', description: 'Recordatorios sin sonido', importance: 4, vibration: true, visibility: 1 });
+    await LN.createChannel({ id: CANALES.silencio, name: 'Avisos en silencio', description: 'Recordatorios sin sonido ni vibración', importance: 2, visibility: 1 });
+    nativePerm = (await LN.checkPermissions()).display;
+  } catch (err) { console.warn('Avisos nativos no disponibles', err); }
+  Cap.Plugins.StatusBar?.setStyle({ style: 'DARK' }).catch(() => {});
+  Cap.Plugins.StatusBar?.setBackgroundColor({ color: '#050c16' }).catch(() => {});
+}
+
+// Deja programados los próximos avisos; Android los entrega aunque la app esté cerrada.
+async function scheduleNative() {
+  try {
+    const pending = await LN.getPending();
+    if (pending.notifications.length) await LN.cancel({ notifications: pending.notifications.map(({ id }) => ({ id })) });
+    if (!state.ready || nativePerm !== 'granted') return;
+    const notifications = [];
+    let from = new Date();
+    for (let i = 0; i < 60; i++) {
+      const at = nextReminder(from);
+      if (!at) break;
+      notifications.push({
+        id: 100 + i,
+        title: TITULOS[i % TITULOS.length],
+        body: i === 0 ? reminderBody() : GENERICOS[i % GENERICOS.length],
+        schedule: { at, allowWhileIdle: true },
+        channelId: canalActual(),
+        smallIcon: 'ic_stat_hydra'
+      });
+      from = at;
+    }
+    if (notifications.length) await LN.schedule({ notifications });
+  } catch (err) { console.warn('No se pudieron programar los avisos', err); }
+}
+
+async function testNative() {
+  try {
+    if (nativePerm !== 'granted') {
+      nativePerm = (await LN.requestPermissions()).display;
+      render();
+      if (nativePerm !== 'granted') return;
+    }
+    await LN.schedule({ notifications: [{ id: 1, title: TITULOS[0], body: reminderBody(), schedule: { at: new Date(Date.now() + 1500) }, channelId: canalActual(), smallIcon: 'ic_stat_hydra' }] });
+  } catch (err) { console.warn('No se pudo mostrar el aviso de prueba', err); }
+}
+
 function schedule() {
+  if (native) { scheduleNative(); return; }
   clearTimeout(timer);
   const next = nextReminder();
   if (!next || !state.ready) return;
@@ -491,7 +712,9 @@ function schedule() {
   }, next.getTime() - Date.now());
 }
 
-render();
-schedule();
+app.innerHTML = `<div id="view"></div>${tabs()}`;
+render({ keep: false, animate: true });
+if (native) initNative().then(() => { render(); schedule(); });
+else schedule();
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if (!native && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

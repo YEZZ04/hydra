@@ -1,0 +1,12 @@
+{
+  "appId": "app.hydra.agua",
+  "appName": "Hydra",
+  "webDir": "www",
+  "backgroundColor": "#050c16",
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_hydra",
+      "iconColor": "#38BDF8"
+    }
+  }
+}

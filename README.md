@@ -1,22 +1,38 @@
 # Hydra
 
-App web de hidratación diaria, instalable en el teléfono y con uso sin conexión. HTML, CSS y JavaScript sin dependencias ni compilación.
+App de hidratación diaria para Android. La interfaz es web (HTML, CSS y JavaScript sin dependencias) y se empaqueta como APK con Capacitor.
+
+## Instalar en Android
+
+Descarga la última versión: [Hydra.apk](https://github.com/YEZZ04/hydra/releases/latest/download/Hydra.apk)
+
+1. Ábrela en el teléfono. Si Android lo pide, permite instalar apps desde ese navegador.
+2. Si Play Protect avisa de una app no reconocida, elige instalar de todos modos.
+3. Si ya tenías Hydra, se actualiza encima y conserva tus datos.
+
+Todas las versiones están en [Releases](https://github.com/YEZZ04/hydra/releases).
+
+## Cómo se actualiza
+
+Cada cambio que se sube a `main` genera una APK nueva (flujo `.github/workflows/apk.yml`) y la publica en Releases. Para dejar de generar la APK de un cambio, hay que dejarlo fuera de `main`.
 
 ## Archivos
 
-- `index.html`: punto de entrada
-- `styles.css`: colores, vidrio y componentes
-- `app.js`: pantallas, datos y avisos
-- `sw.js` y `manifest.webmanifest`: instalación y uso sin conexión
+- `index.html`, `styles.css`, `app.js`: la app
+- `fonts/`: Inter incluida, para abrir sin red
+- `sw.js` y `manifest.webmanifest`: versión instalable desde el navegador (también publicada en GitHub Pages)
+- `android-app/`: configuración de Android, ícono, pantalla de arranque y sonido de los avisos
+- `.github/workflows/apk.yml`: construye, firma y publica la APK
 
-## Probar y publicar
+## Avisos
 
-Hay que servirla por `http://localhost` o por HTTPS (por ejemplo GitHub Pages); abriendo el archivo directamente no se activa el modo sin conexión.
+En la app de Android los avisos los programa el sistema, así que llegan con la app cerrada, con el sonido "ola" (`android-app/res/raw/ola.wav`). En el navegador solo suenan con la app abierta.
 
-Al cambiar la lista de archivos guardados en `sw.js`, subir el número de `CACHE`.
+## Firma de la APK
+
+Para que Android permita actualizar encima de una versión anterior, todas las APK deben llevar la misma firma. Se guarda en dos secretos del repositorio: `HYDRA_KEYSTORE_BASE64` y `HYDRA_KEYSTORE_PASSWORD`. Sin ellos la APK se firma con una clave provisional y funciona, pero cada versión se instala como app distinta. No pierdas la clave ni la subas al repositorio.
 
 ## Límites actuales
 
-- Los datos se guardan solo en el dispositivo.
-- Los avisos suenan mientras la app está abierta. Con la app cerrada harían falta notificaciones push desde un servidor.
-- La meta automática es una estimación de 35 ml por kilo. Altura, edad y género se guardan pero todavía no la modifican.
+- Los datos se guardan solo en el teléfono.
+- La meta automática es una estimación de 35 ml por kilo. Altura, edad y género todavía no la modifican.
