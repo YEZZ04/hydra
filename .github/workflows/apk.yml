@@ -2,7 +2,7 @@ name: APK de Android
 
 # Cada cambio en main genera una APK nueva y la publica en "Releases".
 # Se firma con la clave guardada en los secretos HYDRA_KEYSTORE_BASE64 y HYDRA_KEYSTORE_PASSWORD
-# (si no existen, se usa una firma provisional).
+# (si no existen, se usa una firma provisional; con la clave propia las futuras versiones se instalan encima).
 on:
   push:
     branches: [main]
