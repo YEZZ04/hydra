@@ -29,6 +29,14 @@ let draft = null; // perfil en edición, se guarda al confirmar
 const save = () => localStorage.setItem(STORE, JSON.stringify(state));
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+// Teléfonos justos (Tecno, Galaxy S9...): el desenfoque de fondo del "cristal" es lo más
+// caro de dibujar. Con poca RAM o pocos núcleos se cambia por un cristal opaco parecido.
+// Se puede forzar con localStorage 'hydra:lite' = '1' (ligero) o '0' (completo).
+const forced = localStorage.getItem('hydra:lite');
+const lite = forced !== null ? forced === '1'
+  : ((navigator.deviceMemory || 8) <= 4 || (navigator.hardwareConcurrency || 8) <= 6);
+document.documentElement.classList.toggle('lite', lite);
+
 // Dentro de la app de Android (Capacitor) los avisos son nativos y suenan con la app cerrada.
 const Cap = window.Capacitor;
 const native = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
@@ -41,11 +49,23 @@ const pad = (n) => String(n).padStart(2, '0');
 const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const fmt = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-const litros = (ml) => (ml / 1000).toFixed(1).replace('.', ',');
+const litros = (ml) => (ml / 1000).toFixed(ml % 100 ? 2 : 1).replace('.', ',');
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 
-// Estimación orientativa: 35 ml por kilo, redondeada a 100 ml.
-const autoGoal = (p) => clamp(Math.round((Number(p.peso) || 0) * 35 / 100) * 100, 500, 6000);
+// Estimación orientativa (no es consejo médico), redondeada a 100 ml:
+//   meta = peso × ml por kilo (según la edad) × factor de género × factor de altura.
+//   Con 68 kg, 170 cm, 29 años y mujer da 2,4 L, la cifra del diseño.
+const MLKG = (edad) => (edad < 18 ? 38 : edad <= 55 ? 35 : edad <= 65 ? 32 : 30);
+const GENERO = { Hombre: 1.10, Mujer: 1, Otro: 1.05 };
+const autoGoal = (p) => {
+  const peso = Number(p.peso) || 0;
+  const edad = Number(p.edad) || 30;
+  const altura = Number(p.altura) || 170;
+  const alt = 1 + clamp((altura - 170) * 0.004, -0.08, 0.08); // ±0,4 % por cm, tope ±8 %
+  const ml = peso * MLKG(edad) * (GENERO[p.genero] || 1) * alt;
+  return clamp(Math.round(ml / 100) * 100, 500, 6000);
+};
+const VASO = 200; // ml de un vaso, para el "≈ N vasos"
 const goalOf = (p) => (p.modo === 'propia' && p.acepto ? Math.round(p.meta * 1000) : autoGoal(p));
 
 const today = () => state.days[dayKey(new Date())] || { ml: 0, goal: goalOf(state.profile) };
@@ -196,7 +216,7 @@ const screens = {
     const propia = p.modo === 'propia';
     const bloqueado = propia && !p.acepto;
     const meta = Math.round(p.meta * 1000);
-    const vasos = (ml) => Math.round(ml / 240);
+    const vasos = (ml) => Math.round(ml / VASO);
     const field = (key, label, unit, min, max) => `<label class="row"><span style="color:var(--soft)">${label}</span>
       <span style="display:flex;align-items:baseline;gap:6px"><input class="field num" type="number" inputmode="numeric" min="${min}" max="${max}" data-field="${key}" value="${p[key]}"><span style="font-size:14px;color:var(--accent)">${unit}</span></span></label>`;
     return `<div class="screen">
@@ -221,12 +241,14 @@ const screens = {
             <span class="big" aria-live="polite">${litros(meta)} L</span>
             <button type="button" class="step" data-action="ajustar" data-value="0.1" aria-label="Sumar 100 ml">${svg(18, PATHS.plus, { width: 2.4 })}</button>
           </div>
-          <span class="note" data-vasos>≈ ${vasos(meta)} vasos de 240 ml · de 0,5 a 6 L</span>
-        </div>` : `<div class="swap" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 4px">
+          <span class="note" data-vasos>≈ ${vasos(meta)} vasos de 200 ml · de 0,5 a 6 L</span>
+          <label class="row" style="width:100%;margin-top:6px"><span style="color:var(--soft)">Escribí los ml</span>
+            <span style="display:flex;align-items:baseline;gap:6px"><input class="field num" type="number" inputmode="numeric" min="500" max="6000" step="50" data-field="metaml" value="${meta}" aria-label="Meta en mililitros"><span style="font-size:14px;color:var(--accent)">ml</span></span></label>
+        </div>` :`<div class="swap" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 4px">
           <div style="display:flex;flex-direction:column;gap:6px">
             <span class="kicker">META ESTIMADA</span>
             <span class="big" data-auto-liters>${litros(autoGoal(p))} L</span>
-            <span class="note" data-auto-note>≈ ${vasos(autoGoal(p))} vasos de 240 ml · según tus datos</span>
+            <span class="note" data-auto-note>≈ ${vasos(autoGoal(p))} vasos de 200 ml · según tus datos</span>
           </div>
           <svg class="drop-art" aria-hidden="true" width="56" height="74" viewBox="0 0 64 84" fill="none"><path d="M32 4 C 20 24 6 40 6 56 a 26 26 0 0 0 52 0 C 58 40 44 24 32 4 Z" stroke="#7dd3fc" stroke-width="1.6" fill="rgba(125,211,252,.12)"/><path d="M12 58 c 6 -5 12 -5 20 0 s 14 5 20 0" stroke="#bae6fd" stroke-width="1.4" stroke-linecap="round"/><path d="M16 68 c 5 -4 10 -4 16 0 s 11 4 16 0" stroke="#bae6fd" stroke-opacity=".6" stroke-width="1.2" stroke-linecap="round"/></svg>
         </div>`}
@@ -279,7 +301,7 @@ const screens = {
       </div>
       <div style="display:flex;flex-direction:column;gap:10px">
         <span class="label inset">Añadir</span>
-        <div class="adds">${add(100, 'drop', 'Sorbo')}${add(250, 'glass', 'Vaso')}${add(500, 'bottle', 'Botella')}</div>
+        <div class="adds">${add(100, 'drop', 'Sorbo')}${add(200, 'glass', 'Vaso')}${add(500, 'bottle', 'Termo')}</div>
       </div>
       <a class="next glass" href="#/avisos">
         <span class="next-icon">${svg(20, PATHS.clock, { stroke: '#7dd3fc' })}</span>
@@ -498,14 +520,15 @@ function render({ keep = true, animate = false } = {}) {
 }
 
 const actions = {
-  genero: (v, b) => { draft.genero = v; setPressed(b); return false; },
+  genero: (v, b) => { draft.genero = v; setPressed(b); paintAuto(); return false; },
   modo: (v) => { draft.modo = v; },
   ajustar: (v) => {
-    draft.meta = clamp(Math.round((draft.meta + Number(v)) * 10) / 10, 0.5, 6);
+    draft.meta = clamp(Math.round((draft.meta + Number(v)) * 1000) / 1000, 0.5, 6);
     const ml = Math.round(draft.meta * 1000);
     const big = q('.goal-card .big');
     big.textContent = `${litros(ml)} L`;
-    q('[data-vasos]').textContent = `≈ ${Math.round(ml / 240)} vasos de 240 ml · de 0,5 a 6 L`;
+    q('[data-vasos]').textContent = `≈ ${Math.round(ml / VASO)} vasos de 200 ml · de 0,5 a 6 L`;
+    q('[data-field="metaml"]').value = ml;
     bump(big, 'pop');
     return false;
   },
@@ -553,12 +576,30 @@ app.addEventListener('click', (e) => {
 app.addEventListener('input', (e) => {
   const key = e.target.dataset.field;
   if (!key || key === 'acepto') return;
+  if (key === 'metaml') { // meta propia escrita en mililitros
+    const ml = clamp(Math.round(Number(e.target.value) || 0), 500, 6000);
+    draft.meta = ml / 1000;
+    q('.goal-card .big').textContent = `${litros(ml)} L`;
+    q('[data-vasos]').textContent = `≈ ${Math.round(ml / VASO)} vasos de 200 ml · de 0,5 a 6 L`;
+    return;
+  }
   draft[key] = e.target.value;
-  // Actualiza solo la estimación para no perder el cursor.
+  paintAuto(); // solo la estimación, para no perder el cursor
+});
+
+// Refresca la meta automática de "Tu meta" cuando cambia algún dato.
+function paintAuto() {
   const big = q('[data-auto-liters]');
-  if (!big) return;
-  big.textContent = `${litros(autoGoal(draft))} L`;
-  q('[data-auto-note]').textContent = `≈ ${Math.round(autoGoal(draft) / 240)} vasos de 240 ml · según tus datos`;
+  if (!big || !draft) return;
+  const ml = autoGoal(draft);
+  const nuevo = `${litros(ml)} L`;
+  if (big.textContent !== nuevo) { big.textContent = nuevo; bump(big, 'pop'); }
+  q('[data-auto-note]').textContent = `≈ ${Math.round(ml / VASO)} vasos de 200 ml · según tus datos`;
+}
+
+// Al salir del campo de ml, deja el valor dentro del rango permitido.
+app.addEventListener('focusout', (e) => {
+  if (e.target.dataset && e.target.dataset.field === 'metaml' && draft) e.target.value = Math.round(draft.meta * 1000);
 });
 
 app.addEventListener('change', (e) => {

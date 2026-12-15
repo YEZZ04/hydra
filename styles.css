@@ -186,6 +186,11 @@ h1 { margin: 0; font-family: var(--display); font-weight: 700; font-size: 34px; 
 .screen.enter .dot { animation: pop-in .5s calc(.35s + var(--i) * 70ms) cubic-bezier(.34,1.5,.64,1) both; }
 .swap { animation: swap .38s cubic-bezier(.22,1,.36,1) both; }
 
+/* Modo ligero (teléfonos justos): cristal opaco sin desenfoque y sin sombras animadas */
+.lite .glass { background: rgba(22,40,64,.66); backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: inset 0 1px 0 rgba(255,255,255,.2), 0 6px 16px rgba(0,0,0,.28); }
+.lite .ring-card.celebrate { animation: splash .6s ease-out; }
+.lite .wave-a, .lite .wave-b { animation: none; }
+
 /* Respuesta al tocar */
 .add, .icon-btn, .streak, .next, .step, .preview, .primary { transition: transform .18s cubic-bezier(.22,1,.36,1), background-color .25s, color .25s; }
 .add:active, .icon-btn:active, .streak:active, .next:active, .step:active, .preview:active, .primary:active { transform: scale(.96); }
