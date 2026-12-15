@@ -35,4 +35,4 @@ Para que Android permita actualizar encima de una versión anterior, todas las A
 ## Límites actuales
 
 - Los datos se guardan solo en el teléfono.
-- La meta automática es una estimación de 35 ml por kilo. Altura, edad y género todavía no la modifican.
+- La meta automática es una estimación de lo que se bebe: unos 28 ml por kilo, con ajustes pequeños por edad, género y altura, y un tope de 3,5 L. La meta personalizada puede ir de 0,5 a 6 L bajo responsabilidad de quien la define.

@@ -54,16 +54,17 @@ const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 
 // Estimación orientativa (no es consejo médico), redondeada a 100 ml:
 //   meta = peso × ml por kilo (según la edad) × factor de género × factor de altura.
-//   Con 68 kg, 170 cm, 29 años y mujer da 2,4 L, la cifra del diseño.
-const MLKG = (edad) => (edad < 18 ? 38 : edad <= 55 ? 35 : edad <= 65 ? 32 : 30);
-const GENERO = { Hombre: 1.10, Mujer: 1, Otro: 1.05 };
+// Es solo lo que se toma bebiendo (la comida aporta cerca de un 20 % más), por eso queda
+// por debajo de las cifras de "agua total". Ejemplos: mujer 68 kg → 1,9 L; hombre 80 kg → 2,4 L.
+const MLKG = (edad) => (edad < 18 ? 30 : edad <= 55 ? 28 : edad <= 65 ? 26 : 24);
+const GENERO = { Hombre: 1.06, Mujer: 1, Otro: 1.03 };
 const autoGoal = (p) => {
   const peso = Number(p.peso) || 0;
   const edad = Number(p.edad) || 30;
   const altura = Number(p.altura) || 170;
-  const alt = 1 + clamp((altura - 170) * 0.004, -0.08, 0.08); // ±0,4 % por cm, tope ±8 %
+  const alt = 1 + clamp((altura - 170) * 0.003, -0.05, 0.05); // ±0,3 % por cm, tope ±5 %
   const ml = peso * MLKG(edad) * (GENERO[p.genero] || 1) * alt;
-  return clamp(Math.round(ml / 100) * 100, 500, 6000);
+  return clamp(Math.round(ml / 100) * 100, 1000, 3500); // la meta propia sí puede llegar a 6 L
 };
 const VASO = 200; // ml de un vaso, para el "≈ N vasos"
 const goalOf = (p) => (p.modo === 'propia' && p.acepto ? Math.round(p.meta * 1000) : autoGoal(p));
@@ -608,7 +609,146 @@ app.addEventListener('change', (e) => {
   if (aviso && e.target.value) { state.avisos[aviso] = e.target.value; save(); schedule(); }
 });
 
-window.addEventListener('hashchange', () => { draft = null; render({ keep: false, animate: true }); });
+window.addEventListener('hashchange', () => {
+  draft = null;
+  // Si la sección ya se vio deslizando, se dibuja igual que estaba, sin repetir la entrada.
+  const quiet = quietRender;
+  quietRender = false;
+  pager = null;
+  render({ keep: false, animate: !quiet });
+});
+
+/* ---------- Deslizar entre secciones ---------- */
+// Hoy, Logros y Avisos forman un carrusel igual que la barra de abajo: la pantalla sigue al dedo,
+// la vecina asoma por el lado y la píldora de la barra se mueve en la misma proporción
+// (la pantalla recorre todo el ancho cuando la píldora recorre un botón). Tocar la barra hace
+// el mismo deslizamiento.
+
+let pager = null;         // gesto o animación en curso
+let quietRender = false;  // la próxima navegación ya se vio: no repetir la animación de entrada
+const PAGER_MOVE = 'transform .36s cubic-bezier(.22,1,.36,1)';
+const pill = () => q('.tab-pill');
+
+function pagerNeighbor(view, j, dir) {
+  const holder = document.createElement('div');
+  holder.innerHTML = screens[TAB_ROUTES[j]](false);
+  const el = holder.firstElementChild;
+  el.classList.add('pager');
+  el.setAttribute('aria-hidden', 'true');
+  el.style.transition = 'none';
+  el.style.transform = `translateX(${dir * view.clientWidth}px)`;
+  el.querySelectorAll('[data-bar]').forEach((b) => { b.style.width = `${b.dataset.bar}%`; });
+  view.appendChild(el);
+  return el;
+}
+
+function markTab(name) {
+  q('.tabs').querySelectorAll('[data-tab]').forEach((a) => {
+    if (a.dataset.tab === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  });
+}
+
+// Termina el recorrido hacia la sección j y después dibuja la pantalla de verdad.
+function pagerGo(view, cur, nb, j, dir) {
+  cur.style.transition = PAGER_MOVE;
+  nb.style.transition = PAGER_MOVE;
+  void nb.offsetWidth; // fija el punto de partida antes de animar
+  cur.style.transform = `translateX(${-dir * view.clientWidth}px)`;
+  nb.style.transform = 'translateX(0)';
+  pill().style.transition = '';
+  paintTabs(TAB_ROUTES[j]);
+  setTimeout(() => {
+    quietRender = true;
+    const target = `#/${TAB_ROUTES[j]}`;
+    if (location.hash === target) { pager = null; quietRender = false; render({ keep: false }); } else location.hash = target;
+  }, 340);
+}
+
+// El gesto se suelta sin pasar el umbral: todo vuelve a su sitio.
+function pagerBack(g) {
+  const view = q('#view');
+  g.cur.style.transition = PAGER_MOVE;
+  g.cur.style.transform = 'translateX(0)';
+  if (g.nb) { g.nb.style.transition = PAGER_MOVE; g.nb.style.transform = `translateX(${g.dir * view.clientWidth}px)`; }
+  pill().style.transition = '';
+  paintTabs(TAB_ROUTES[g.i]);
+  setTimeout(() => {
+    g.nb?.remove();
+    g.cur.style.transition = ''; g.cur.style.transform = ''; g.cur.style.willChange = '';
+    if (pager === g) pager = null;
+  }, 380);
+}
+
+function initPager() {
+  const view = q('#view');
+
+  view.addEventListener('pointerdown', (e) => {
+    if (pager || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const i = TAB_ROUTES.indexOf(route());
+    if (i < 0 || e.target.closest('input, textarea, select')) return;
+    pager = { id: e.pointerId, i, x: e.clientX, y: e.clientY, lock: false, x0: 0, dx: 0, v: 0, lx: 0, lt: 0,
+      cur: view.firstElementChild, nb: null, dir: 0, near: i, w: view.clientWidth };
+  });
+
+  view.addEventListener('pointermove', (e) => {
+    const g = pager;
+    if (!g || g.id !== e.pointerId || g.fin) return;
+    if (!g.lock) {
+      const ax = Math.abs(e.clientX - g.x), ay = Math.abs(e.clientY - g.y);
+      if (ax < 8 && ay < 8) return;
+      if (ax <= ay * 1.3) { pager = null; return; } // gesto vertical: es scroll, no es nuestro
+      g.lock = true; g.x0 = e.clientX; g.lx = e.clientX; g.lt = e.timeStamp;
+      try { view.setPointerCapture(e.pointerId); } catch { /* sin captura el gesto sigue funcionando */ }
+      g.cur.style.transition = 'none';
+      g.cur.style.willChange = 'transform';
+      pill().style.transition = 'none';
+    }
+    const dt = e.timeStamp - g.lt;
+    if (dt > 0) { g.v = 0.7 * g.v + 0.3 * ((e.clientX - g.lx) / dt); g.lx = e.clientX; g.lt = e.timeStamp; }
+    let dx = e.clientX - g.x0;
+    const dir = dx < 0 ? 1 : dx > 0 ? -1 : 0;
+    if (dir && dir !== g.dir) { // cambió de lado: prepara la sección vecina de ese lado
+      g.nb?.remove(); g.nb = null; g.dir = dir;
+      const j = g.i + dir;
+      if (j >= 0 && j < TAB_ROUTES.length) g.nb = pagerNeighbor(view, j, dir);
+    }
+    if (!g.nb) dx *= 0.28; // en el borde no hay vecina: la pantalla "estira" y vuelve
+    g.dx = dx;
+    g.cur.style.transform = `translateX(${dx}px)`;
+    if (g.nb) g.nb.style.transform = `translateX(${g.dir * g.w + dx}px)`;
+    const p = clamp(-dx / g.w, -1, 1);
+    pill().style.transform = `translateX(${(g.i + p) * 80}px)`;
+    const near = g.i + (Math.abs(p) > 0.5 && g.nb ? g.dir : 0); // la etiqueta activa cambia al pasar la mitad
+    if (near !== g.near) { g.near = near; markTab(TAB_ROUTES[near]); }
+  });
+
+  const end = (e) => {
+    const g = pager;
+    if (!g || g.id !== e.pointerId || g.fin) return;
+    if (!g.lock) { pager = null; return; } // fue un toque: sigue su curso normal
+    g.fin = true;
+    const rapido = Math.abs(g.v) > 0.45 && Math.sign(g.v) === Math.sign(g.dx) && Math.abs(g.dx) > 24;
+    const pasa = g.nb && e.type === 'pointerup' && (Math.abs(g.dx) > g.w * 0.28 || rapido);
+    if (pasa) pagerGo(view, g.cur, g.nb, g.i + g.dir, g.dir); else pagerBack(g);
+  };
+  view.addEventListener('pointerup', end);
+  view.addEventListener('pointercancel', end);
+
+  // Tocar la barra desliza igual que con el dedo, en la dirección de la píldora.
+  q('.tabs').addEventListener('click', (e) => {
+    const a = e.target.closest('[data-tab]');
+    if (!a) return;
+    const i = TAB_ROUTES.indexOf(route());
+    const j = TAB_ROUTES.indexOf(a.dataset.tab);
+    if (i < 0 || j < 0 || i === j) return; // Perfil y demás van por su camino normal
+    e.preventDefault();
+    if (pager) return;
+    const dir = j > i ? 1 : -1;
+    const cur = view.firstElementChild;
+    pager = { fin: true, i, cur, nb: null, dir };
+    pagerGo(view, cur, pagerNeighbor(view, j, dir), j, dir);
+  });
+}
 document.addEventListener('visibilitychange', () => { if (!document.hidden && route() !== 'meta') render(); });
 
 /* ---------- Sonido y avisos (mientras la app está abierta) ---------- */
@@ -754,6 +894,7 @@ function schedule() {
 }
 
 app.innerHTML = `<div id="view"></div>${tabs()}`;
+initPager();
 render({ keep: false, animate: true });
 if (native) initNative().then(() => { render(); schedule(); });
 else schedule();
