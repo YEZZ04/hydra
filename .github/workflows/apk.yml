@@ -79,7 +79,9 @@ jobs:
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           IN=android-app/android/app/build/outputs/apk/release/app-release-unsigned.apk
           if [ -n "$KS_B64" ]; then
-            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/hydra.p12"
+            echo "Largo del secreto de la clave: ${#KS_B64} caracteres (se esperan 3476)"
+            echo "Largo de la contraseña: ${#KS_PASS} caracteres (se esperan 24)"
+            printf '%s' "$KS_B64" | tr -d ' \t\r\n' | base64 -d > "$RUNNER_TEMP/hydra.p12"
             KS="$RUNNER_TEMP/hydra.p12"; TYPE=PKCS12; SIGNED=propia
           else
             # Sin clave guardada en los secretos: firma provisional (la APK funciona, pero cada
