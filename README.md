@@ -26,7 +26,7 @@ Cada cambio que se sube a `main` genera una APK nueva (flujo `.github/workflows/
 
 ## Avisos
 
-En la app de Android los avisos los programa el sistema, así que llegan con la app cerrada, con el sonido "ola" (`android-app/res/raw/ola.wav`). En el navegador solo suenan con la app abierta.
+En la app de Android los avisos los programa el sistema, así que llegan con la app cerrada, con el sonido "cristal" (`android-app/res/raw/cristal.wav`). En el navegador solo suenan con la app abierta.
 
 ## Firma de la APK
 
@@ -35,4 +35,4 @@ Para que Android permita actualizar encima de una versión anterior, todas las A
 ## Límites actuales
 
 - Los datos se guardan solo en el teléfono.
-- La meta automática es una estimación de lo que se bebe: unos 28 ml por kilo, con ajustes pequeños por edad, género y altura, y un tope de 3,5 L. La meta personalizada puede ir de 0,5 a 6 L bajo responsabilidad de quien la define.
+- La meta automática se basa en la regla por peso que cita [Omni Calculator](https://www.omnicalculator.com/health/water-intake) (unos 32,6 ml por kilo), con ajustes pequeños propios por edad, género y altura, y un tope de 3,5 L. La meta personalizada puede ir de 0,5 a 6 L bajo responsabilidad de quien la define.

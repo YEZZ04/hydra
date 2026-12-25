@@ -53,7 +53,7 @@ jobs:
             --splashBackgroundColor '#050c16' --splashBackgroundColorDark '#050c16'
           RES=android/app/src/main/res
           mkdir -p $RES/raw $RES/drawable
-          cp res/raw/ola.wav $RES/raw/
+          cp res/raw/cristal.wav $RES/raw/
           cp res/drawable/ic_stat_hydra.xml $RES/drawable/
           npx cap sync android
 

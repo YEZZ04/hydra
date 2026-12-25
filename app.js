@@ -52,18 +52,19 @@ const fmt = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 const litros = (ml) => (ml / 1000).toFixed(ml % 100 ? 2 : 1).replace('.', ',');
 const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 
-// Estimación orientativa (no es consejo médico), redondeada a 100 ml:
-//   meta = peso × ml por kilo (según la edad) × factor de género × factor de altura.
-// Es solo lo que se toma bebiendo (la comida aporta cerca de un 20 % más), por eso queda
-// por debajo de las cifras de "agua total". Ejemplos: mujer 68 kg → 1,9 L; hombre 80 kg → 2,4 L.
-const MLKG = (edad) => (edad < 18 ? 30 : edad <= 55 ? 28 : edad <= 65 ? 26 : 24);
-const GENERO = { Hombre: 1.06, Mujer: 1, Otro: 1.03 };
+// Estimación orientativa (no es consejo médico), redondeada a 100 ml.
+// Base: la regla por peso que cita Omni Calculator (libras ÷ 2 = onzas líquidas al día),
+// es decir unos 32,6 ml por kilo. https://www.omnicalculator.com/health/water-intake
+// Género, edad y altura son ajustes pequeños propios de Hydra, no de esa calculadora.
+const ML_POR_KG = 2.20462 / 2 * 29.5735;
+const GENERO = { Hombre: 1, Mujer: 0.95, Otro: 0.975 };
+const porEdad = (edad) => (edad <= 55 ? 1 : edad <= 65 ? 0.92 : 0.87);
 const autoGoal = (p) => {
   const peso = Number(p.peso) || 0;
   const edad = Number(p.edad) || 30;
   const altura = Number(p.altura) || 170;
-  const alt = 1 + clamp((altura - 170) * 0.003, -0.05, 0.05); // ±0,3 % por cm, tope ±5 %
-  const ml = peso * MLKG(edad) * (GENERO[p.genero] || 1) * alt;
+  const alt = 1 + clamp((altura - 170) * 0.002, -0.03, 0.03); // ±0,2 % por cm, tope ±3 %
+  const ml = peso * ML_POR_KG * porEdad(edad) * (GENERO[p.genero] || 1) * alt;
   return clamp(Math.round(ml / 100) * 100, 1000, 3500); // la meta propia sí puede llegar a 6 L
 };
 const VASO = 200; // ml de un vaso, para el "≈ N vasos"
@@ -192,7 +193,7 @@ const tabs = () => `<nav class="tabs glass hidden" aria-label="Secciones"><span 
 
 const backLink = (route) => `<a class="icon-btn glass" href="#/${route}" aria-label="Volver">${svg(18, PATHS.back, { width: 2.2 })}</a>`;
 
-const segmented = (action, options, value, extra = '') => `<div class="segmented ${extra}">${options.map(([v, label]) =>
+const segmented = (action, options, value, extra = '') => `<div class="segmented ${extra}"><span class="seg-pill" aria-hidden="true"></span>${options.map(([v, label]) =>
   `<button type="button" data-action="${action}" data-value="${v}" aria-pressed="${v === value}">${label}</button>`).join('')}</div>`;
 
 /* ---------- Pantallas ---------- */
@@ -347,7 +348,7 @@ const screens = {
         </div>
       </div>
       <div class="glass card">
-        ${toggle('sonido', 'Sonido de ola', 'Un tono suave, sin alarma')}
+        ${toggle('sonido', 'Sonido de cristal', 'Una campanilla suave, sin alarma')}
         ${toggle('noche', 'Pausar de noche', 'Fuera del horario no avisa')}
         ${toggle('vibrar', 'Solo vibrar', 'Sin sonido en reuniones')}
       </div>
@@ -429,8 +430,35 @@ function bump(el, cls) {
 }
 
 // Marca un botón como activo dentro de su grupo sin redibujar (así la transición se ve).
+// Marca deslizante de los selectores, igual que la píldora de la barra de abajo.
+function movePill(seg) {
+  const on = seg.querySelector('button[aria-pressed="true"]');
+  const pill = seg.querySelector('.seg-pill');
+  if (!on || !pill) return null;
+  const to = [on.offsetLeft, on.offsetWidth];
+  pill.style.width = `${to[1]}px`;
+  pill.style.transform = `translateX(${to[0]}px)`;
+  return to;
+}
+
+// Coloca las marcas tras dibujar. Si el selector ya estaba en pantalla (prev), parte de donde
+// estaba y se desliza hasta la opción nueva; si no, aparece directamente en su sitio.
+function placePills(root, prev = {}) {
+  root.querySelectorAll('.segmented').forEach((seg) => {
+    const pill = seg.querySelector('.seg-pill');
+    const from = prev[seg.querySelector('button')?.dataset.action];
+    pill.style.transition = 'none';
+    if (from) { pill.style.width = `${from[1]}px`; pill.style.transform = `translateX(${from[0]}px)`; }
+    else movePill(seg);
+    void pill.offsetWidth; // fija el punto de partida
+    pill.style.transition = '';
+    movePill(seg);
+  });
+}
+
 function setPressed(button) {
   button.parentElement.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === button)));
+  movePill(button.parentElement);
 }
 
 const counters = new WeakMap();
@@ -507,7 +535,15 @@ function render({ keep = true, animate = false } = {}) {
   const focus = el?.dataset.action
     ? `[data-action="${el.dataset.action}"]${el.dataset.value ? `[data-value="${el.dataset.value}"]` : ''}`
     : null;
+  // Dónde estaba cada marca antes de redibujar, para deslizarla desde ahí.
+  const prevPills = {};
+  if (keep) view.querySelectorAll('.segmented').forEach((seg) => {
+    const pill = seg.querySelector('.seg-pill');
+    const x = new DOMMatrixReadOnly(getComputedStyle(pill).transform).m41;
+    prevPills[seg.querySelector('button')?.dataset.action] = [x, pill.offsetWidth];
+  });
   view.innerHTML = screens[name](animate);
+  placePills(view, prevPills);
   const screen = view.firstElementChild;
   if (animate) screen.classList.add('enter');
   if (scroll) screen.scrollTop = scroll;
@@ -639,6 +675,7 @@ function pagerNeighbor(view, j, dir) {
   el.style.transform = `translateX(${dir * view.clientWidth}px)`;
   el.querySelectorAll('[data-bar]').forEach((b) => { b.style.width = `${b.dataset.bar}%`; });
   view.appendChild(el);
+  placePills(el);
   return el;
 }
 
@@ -764,48 +801,25 @@ function audio() {
 // Los navegadores solo dejan sonar tras un toque: se prepara el audio en el primero.
 document.addEventListener('pointerdown', audio, { passive: true });
 
-// Tono "ola": un oleaje suave que sube y baja, con dos gotas encima.
+// Tono "cristal": campanilla de tres notas (do, mi, sol), igual que cristal.wav en Android.
 function playTone() {
   const ctx = audio();
   if (!ctx) return;
   const now = ctx.currentTime + 0.02;
-  const out = ctx.createGain();
-  out.gain.value = 0.9;
-  out.connect(ctx.destination);
-
-  const len = Math.floor(ctx.sampleRate * 2);
-  const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-  const data = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
-  const noise = ctx.createBufferSource();
-  noise.buffer = buf;
-  const lp = ctx.createBiquadFilter();
-  lp.type = 'lowpass';
-  lp.Q.value = 0.8;
-  lp.frequency.setValueAtTime(250, now);
-  lp.frequency.exponentialRampToValueAtTime(1300, now + 0.9);
-  lp.frequency.exponentialRampToValueAtTime(220, now + 1.8);
-  const swell = ctx.createGain();
-  swell.gain.setValueAtTime(0.0001, now);
-  swell.gain.exponentialRampToValueAtTime(0.1, now + 0.8);
-  swell.gain.exponentialRampToValueAtTime(0.0001, now + 1.8);
-  noise.connect(lp).connect(swell).connect(out);
-  noise.start(now);
-  noise.stop(now + 2);
-
-  [[0.7, 784], [0.98, 1047]].forEach(([delay, freq]) => {
+  [[0, 1046.5, 0.35], [0.14, 1318.5, 0.35], [0.28, 1568, 0.45]].forEach(([delay, freq, caida]) => {
     const t = now + delay;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(freq * 0.62, t);
-    osc.frequency.exponentialRampToValueAtTime(freq, t + 0.1);
-    gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.exponentialRampToValueAtTime(0.2, t + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.7);
-    osc.connect(gain).connect(out);
-    osc.start(t);
-    osc.stop(t + 0.75);
+    [[1, 0.22], [2, 0.055]].forEach(([armonico, volumen]) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq * armonico;
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(volumen, t + 0.005);
+      gain.gain.setTargetAtTime(0.0001, t + 0.005, caida);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 1.3);
+    });
   });
 }
 
@@ -829,13 +843,15 @@ async function remind() {
 /* ---------- Avisos nativos (Android) ---------- */
 
 // Un canal por modo: en Android el sonido lo fija el canal, no cada aviso.
-const CANALES = { ola: 'hydra-ola-v1', vibrar: 'hydra-vibrar-v1', silencio: 'hydra-silencio-v1' };
+const CANALES = { sonido: 'hydra-cristal-v1', vibrar: 'hydra-vibrar-v1', silencio: 'hydra-silencio-v1' };
 const GENERICOS = ['Un vaso ahora y seguís en ritmo.', 'Tu cuerpo te lo agradece, tomá un poco.', 'Un sorbo de agua y seguís.'];
-const canalActual = () => (state.avisos.vibrar ? CANALES.vibrar : state.avisos.sonido ? CANALES.ola : CANALES.silencio);
+const canalActual = () => (state.avisos.vibrar ? CANALES.vibrar : state.avisos.sonido ? CANALES.sonido : CANALES.silencio);
 
 async function initNative() {
   try {
-    await LN.createChannel({ id: CANALES.ola, name: 'Avisos con sonido de ola', description: 'Recordatorios para tomar agua', importance: 4, sound: 'ola.wav', vibration: true, visibility: 1 });
+    // Android no deja cambiar el sonido de un canal ya creado: canal nuevo y fuera el de la ola.
+    await LN.deleteChannel({ id: 'hydra-ola-v1' }).catch(() => {});
+    await LN.createChannel({ id: CANALES.sonido, name: 'Avisos con sonido de cristal', description: 'Recordatorios para tomar agua', importance: 4, sound: 'cristal.wav', vibration: true, visibility: 1 });
     await LN.createChannel({ id: CANALES.vibrar, name: 'Avisos solo con vibración', description: 'Recordatorios sin sonido', importance: 4, vibration: true, visibility: 1 });
     await LN.createChannel({ id: CANALES.silencio, name: 'Avisos en silencio', description: 'Recordatorios sin sonido ni vibración', importance: 2, visibility: 1 });
     nativePerm = (await LN.checkPermissions()).display;
@@ -895,6 +911,8 @@ function schedule() {
 
 app.innerHTML = `<div id="view"></div>${tabs()}`;
 initPager();
+document.fonts?.ready.then(() => placePills(q('#view'))); // con la fuente cargada cambian los anchos
+window.addEventListener('resize', () => placePills(q('#view')));
 render({ keep: false, animate: true });
 if (native) initNative().then(() => { render(); schedule(); });
 else schedule();
