@@ -557,7 +557,7 @@ function paintNube() {
   app.insertAdjacentHTML('beforeend', `<div class="nube-hoja" role="dialog" aria-modal="true" aria-labelledby="nube-titulo">
     <div class="glass card nube-caja">
       <h2 id="nube-titulo">¿Deseas conectar tus datos al servidor?</h2>
-      <p>Tu pareja va a ver tu nombre, el agua de hoy, tu porcentaje y tu racha. Nada más, sin ubicación.</p>
+      <p>Pon tu nombre para estar más conectados y compartir tu agua.</p>
       <input class="nube-nombre" data-nombre maxlength="24" placeholder="Tu nombre" aria-label="Tu nombre" value="${escapar(Nube.nombre)}">
       <p class="nube-aviso" data-nube-aviso></p>
       <button type="button" class="primary" data-action="nubeAceptar">Aceptar</button>
