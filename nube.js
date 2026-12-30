@@ -159,6 +159,11 @@ const Nube = (() => {
     get otro() { return n.otro || null; },
     get error() { return error; },
     get instantaneo() { return !!envio; },
+    // Para que Android suba el agua anotada con la app cerrada (solo mientras se comparte).
+    get sesion() {
+      const comparte = n.estado === 'unido' || n.estado === 'solicitado';
+      return comparte && n.uid && n.refresh ? { uid: n.uid, refresh: n.refresh } : { uid: '', refresh: '' };
+    },
 
     get recuperacion() { return n.recuperacion || ''; },
 

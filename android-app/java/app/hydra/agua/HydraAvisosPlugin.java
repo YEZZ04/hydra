@@ -49,6 +49,13 @@ public class HydraAvisosPlugin extends Plugin {
         }
     }
 
+    /** Sesión de la racha, para subir el agua anotada con la app cerrada. */
+    @PluginMethod
+    public void sesion(PluginCall call) {
+        Subida.sesion(getContext(), call.getString("uid", ""), call.getString("refresh", ""));
+        call.resolve();
+    }
+
     @PluginMethod
     public void programar(PluginCall call) {
         Avisos.programar(getContext(),

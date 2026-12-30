@@ -46,6 +46,16 @@ const LN = native ? Cap.Plugins.LocalNotifications : null; // permisos y canales
 const HA = native ? Cap.Plugins.HydraAvisos : null; // avisos con botones (código Java propio)
 let nativePerm = 'prompt'; // 'granted' | 'denied' | 'prompt'
 let tokenPedido = false;
+let sesionDada = '';
+
+// Android necesita la sesión para subir el agua anotada desde la notificación o el widget.
+function darSesion() {
+  if (!HA?.sesion) return;
+  const s = Nube.sesion;
+  if (sesionDada === s.uid + s.refresh) return;
+  sesionDada = s.uid + s.refresh;
+  HA.sesion(s).catch((e) => { console.warn(e); sesionDada = ''; });
+}
 
 // Con la racha compartida, pide permiso y registra este teléfono para recibir pellizcos al instante.
 async function prepararPush() {
@@ -663,6 +673,7 @@ function nubeTarjeta() {
 
 // Pregunta una sola vez, cuando la meta ya está guardada.
 function paintNube() {
+  darSesion();
   prepararPush();
   const hueco = q('#view [data-nube]');
   if (hueco) hueco.innerHTML = nubeTarjeta();
@@ -815,7 +826,7 @@ const POLITICA = [
   ['Qué ve la otra persona', 'Si aceptás, la persona con la que compartís la racha ve tu nombre, el agua que tomaste hoy, tu meta, tu racha, los días en que tomaste al menos la mitad de tu meta y los pellizcos que le mandes, con su mensaje. Para avisarle también ve un identificador técnico de tu teléfono para notificaciones.'],
   ['Copia de seguridad', 'También se guardan tu peso, altura, edad y género, tu historial de agua y tus horarios de avisos, para recuperarlos con tu código. La otra persona no los ve en la app.'],
   ['Quién administra los datos', 'La racha se arma con un código y es solo de dos teléfonos. La persona que administra Hydra puede ver todo lo guardado, incluida la copia de seguridad, y cambiar qué teléfonos participan.'],
-  ['Dónde se guardan', 'En un proyecto privado de la aplicación en Google Firebase, en servidores de Estados Unidos. Los pellizcos se entregan con el servicio de notificaciones de Google, a través de un envío alojado en la cuenta de quien administra Hydra. Google puede registrar datos técnicos, como la dirección IP. No se recoge tu ubicación.'],
+  ['Dónde se guardan', 'Lo que anotás desde la notificación o el widget se sube aunque Hydra esté cerrada. Se guarda en un proyecto privado de la aplicación en Google Firebase, en servidores de Estados Unidos. Los pellizcos se entregan con el servicio de notificaciones de Google, a través de un envío alojado en la cuenta de quien administra Hydra. Google puede registrar datos técnicos, como la dirección IP. No se recoge tu ubicación.'],
   ['Tu código de recuperación', 'Quien tenga tu código y un teléfono aprobado puede recuperar tu copia. No lo compartas.'],
   ['Cómo dejar de compartir', 'Tocá «Dejar» en la pantalla Hoy: se borra el agua compartida y no se envía nada más. La copia de seguridad se conserva hasta que pidas borrarla.'],
   ['Borrar o consultar tus datos', 'Pedíselo a quien administra Hydra (quien te la instaló): puede mostrarte o borrar todo lo tuyo.']

@@ -16,6 +16,7 @@ public class AvisosReceiver extends BroadcastReceiver {
             if (Avisos.atrasado(c)) Avisos.mostrar(c, false);
         } else if (Avisos.TOMAR.equals(accion)) {
             Avisos.tomar(c, intent.getIntExtra(Avisos.VASOS, 1));
+            Avisos.compartir(c, goAsync());
             HydraAvisosPlugin.avisarRegistro();
         } else if (Avisos.LUEGO.equals(accion)) {
             Avisos.luego(c);

@@ -262,6 +262,12 @@ final class Avisos {
         pintarWidgets(c);
     }
 
+    /** Lo que hay que contar al servidor: se calcula antes de que la app recoja lo anotado. */
+    static synchronized void compartir(Context c, android.content.BroadcastReceiver.PendingResult pendiente) {
+        int[] h = hoy(c);
+        Subida.subir(c, dia(System.currentTimeMillis()), h[0], h[1], pendiente);
+    }
+
     static synchronized void luego(Context c) {
         long cuando = System.currentTimeMillis() + ESPERA;
         prefs(c).edit().putLong("luego", cuando).commit();
