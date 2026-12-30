@@ -68,7 +68,8 @@ service cloud.firestore {
       allow get: if miembro();
       allow delete: if request.auth != null && request.auth.uid == uid;
       allow create, update: if request.auth != null && request.auth.uid == uid && (miembro() || !completa())
-        && request.resource.data.keys().hasOnly(['nombre', 'ml', 'meta', 'racha', 'dia', 'logrados', 'pellizco', 'mensaje', 'token'])
+        && request.resource.data.keys().hasOnly(['nombre', 'ml', 'meta', 'racha', 'dia', 'logrados', 'pellizco', 'mensaje', 'token', 'pellizcos'])
+        && request.resource.data.get('pellizcos', '') is string && request.resource.data.get('pellizcos', '').size() < 4000
         && request.resource.data.get('token', '') is string && request.resource.data.get('token', '').size() < 500
         && request.resource.data.get('mensaje', '') is string && request.resource.data.get('mensaje', '').size() <= 80
         && request.resource.data.get('logrados', '') is string && request.resource.data.get('logrados', '').size() < 2000

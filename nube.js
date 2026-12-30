@@ -83,6 +83,15 @@ const Nube = (() => {
     guardar();
   }
 
+  // Historial de pellizcos: solo el día de hoy, y no más de 20 por lado.
+  const deHoy = (lista) => (lista || []).filter((p) => new Date(p.t).toDateString() === new Date().toDateString()).slice(-20);
+  const unir = (...listas) => deHoy([...new Map(listas.flatMap((l) => l || []).map((p) => [p.t, p])).values()].sort((a, b) => a.t - b.t));
+  const leer = (texto) => {
+    try {
+      return JSON.parse(texto).filter((p) => Number.isFinite(p?.t)).map((p) => ({ t: p.t, m: String(p.m || '').slice(0, 80) }));
+    } catch { return []; }
+  };
+
   async function ciclo() {
     if (n.estado !== 'solicitado' && n.estado !== 'unido') return;
     const antes = JSON.stringify([n.estado, n.otro, error, !!envio]);
@@ -99,7 +108,17 @@ const Nube = (() => {
         n.estado = 'unido';
         if (!envio) { try { envio = (await doc('pareja/envio')).url; } catch { /* todavía sin envío al instante */ } }
         const d = datos();
-        if (d) await doc(`agua/${n.uid}`, 'PATCH', { ...d, nombre: n.nombre, ...(n.pellizco ? { pellizco: n.pellizco, mensaje: n.mensaje || '' } : {}), ...(n.push ? { token: n.push } : {}) });
+        if (d) {
+          const mio = { ...d, nombre: n.nombre, ...(n.pellizco ? { pellizco: n.pellizco, mensaje: n.mensaje || '' } : {}), ...(n.push ? { token: n.push } : {}) };
+          const enviados = deHoy(n.enviados);
+          try {
+            await doc(`agua/${n.uid}`, 'PATCH', enviados.length ? { ...mio, pellizcos: JSON.stringify(enviados) } : mio);
+          } catch (e) {
+            // Si el servidor todavía no admite el historial, el agua se sube igual.
+            if (e.status !== 403 || !enviados.length) throw e;
+            await doc(`agua/${n.uid}`, 'PATCH', mio);
+          }
+        }
         // Copia de seguridad: solo se sube cuando algo cambió.
         const c = copia();
         if (c) {
@@ -117,6 +136,8 @@ const Nube = (() => {
         else {
           try { n.otro = await doc(`agua/${otro}`); } catch (e) { if (e.status !== 404) throw e; n.otro = null; }
         }
+        // Los recibidos se guardan también acá: el servidor solo conserva los de quien los mandó.
+        if (n.otro) n.recibidos = unir(n.recibidos, leer(n.otro.pellizcos), n.otro.pellizco ? [{ t: n.otro.pellizco, m: n.otro.mensaje || '' }] : []);
       } else {
         n.estado = 'solicitado';
         n.otro = null;
@@ -176,9 +197,18 @@ const Nube = (() => {
       return Date.now() - o.pellizco < 24 * 3600 * 1000 ? { nombre: o.nombre || 'Tu compañero', mensaje: o.mensaje || '¡tomá agua!' } : null;
     },
 
+    // Los pellizcos de hoy, el más nuevo primero.
+    get historial() {
+      return [
+        ...deHoy(n.enviados).map((p) => ({ ...p, mio: true })),
+        ...deHoy(n.recibidos).map((p) => ({ ...p, mio: false }))
+      ].sort((a, b) => b.t - a.t);
+    },
+
     async pellizcar(mensaje) {
       n.mensaje = String(mensaje || '').trim().slice(0, 80);
       n.pellizco = Date.now();
+      n.enviados = unir(n.enviados, [{ t: n.pellizco, m: n.mensaje }]);
       guardar();
       await enFila(ciclo);
       if (error || n.estado !== 'unido') return '';
@@ -288,6 +318,8 @@ const Nube = (() => {
           if (n.estado === 'unido') await doc('pareja/miembros', 'DELETE');
           n.estado = 'no';
           n.otro = null;
+          delete n.enviados;
+          delete n.recibidos;
           error = false;
           guardar();
         } catch (e) {

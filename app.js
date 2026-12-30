@@ -807,7 +807,17 @@ function rachaContenido() {
     <div class="glass card racha-semana">${semana}</div>
     <button type="button" class="primary" data-action="pellizcar">Pellizcar a ${nombre}</button>
     <p class="note" style="text-align:center" data-pellizco-aviso>${Nube.instantaneo ? 'Le llega como notificación, aunque tenga Hydra cerrada.' : 'Lo verá en cuanto abra Hydra.'}</p>
+    ${historialPellizcos(nombre)}
     ${dejar}`;
+}
+
+// Pellizcos de hoy, enviados y recibidos; a la medianoche la lista empieza de nuevo.
+function historialPellizcos(nombre) {
+  const lista = Nube.historial;
+  const hora = (t) => new Date(t).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' });
+  return `<div class="glass card historial"><b>Pellizcos de hoy</b>${lista.length
+    ? `<ul>${lista.map((p) => `<li><time>${hora(p.t)}</time><span><b>${p.mio ? 'Vos' : nombre}</b> ${escapar(p.m || '¡Tomá agua!')}</span></li>`).join('')}</ul>`
+    : '<p class="note">Todavía no hubo ninguno.</p>'}</div>`;
 }
 
 function paintRacha() {
@@ -1244,6 +1254,7 @@ const actions = {
       if (ok) flotar(q('[data-action="pellizcar"]'), 'corazon', 14);
       if (!ok) { b.disabled = false; aviso.textContent = 'No se pudo enviar. Revisá internet.'; return; }
       cerrarHoja(q('.mensaje'));
+      paintRacha(); // para que aparezca en el historial
       const a = q('[data-pellizco-aviso]');
       if (a) a.textContent = ok === 'ya' ? '¡Pellizco enviado! Ya le sonó el teléfono.' : 'Pellizco guardado. Lo verá al abrir Hydra.';
     });

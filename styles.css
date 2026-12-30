@@ -364,6 +364,10 @@ h1 { margin: 0; font-family: var(--display); font-weight: 700; font-size: 34px; 
 .racha-barra { grid-column: 1 / -1; height: 8px; border-radius: 8px; background: rgba(125,211,252,.14); overflow: hidden; }
 .racha-barra div { height: 100%; border-radius: 8px; background: #38bdf8; transition: width .8s cubic-bezier(.22,1,.36,1); }
 .racha-semana { display: flex; justify-content: space-between; padding: 12px 16px; }
+.historial { padding: 14px 16px; }
+.historial ul { list-style: none; margin: 8px 0 0; padding: 0; max-height: 220px; overflow-y: auto; }
+.historial li { display: flex; gap: 10px; padding: 6px 0; font-size: 14px; border-top: 1px solid rgba(255,255,255,.08); overflow-wrap: anywhere; }
+.historial time { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
 .racha-dia { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 600; color: var(--muted); border: 1px solid rgba(125,211,252,.25); }
 .racha-dia.d1 { background: rgba(125,211,252,.22); color: var(--title); }
 .racha-dia.d2 { background: #38bdf8; border-color: #38bdf8; color: #06223a; }
