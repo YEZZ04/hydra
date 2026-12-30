@@ -2,7 +2,12 @@ package app.hydra.agua;
 
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
+import android.os.PowerManager;
+import android.provider.Settings;
 import com.google.firebase.messaging.FirebaseMessaging;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -46,6 +51,21 @@ public class HydraAvisosPlugin extends Plugin {
             });
         } catch (Exception e) {
             call.reject("Sin avisos al instante", e);
+        }
+    }
+
+    /** Pide que el ahorro de batería no frene los avisos con la app cerrada. */
+    @PluginMethod
+    public void bateria(PluginCall call) {
+        try {
+            Context c = getContext();
+            PowerManager energia = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
+            if (Build.VERSION.SDK_INT >= 23 && !energia.isIgnoringBatteryOptimizations(c.getPackageName())) {
+                getActivity().startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + c.getPackageName())));
+            }
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("No se pudo pedir", e);
         }
     }
 

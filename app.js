@@ -57,6 +57,22 @@ function darSesion() {
   HA.sesion(s).catch((e) => { console.warn(e); sesionDada = ''; });
 }
 
+// Al abrir: primero el permiso de notificaciones y, una sola vez, el de seguir avisando con la app cerrada.
+async function pedirPermisos() {
+  if (!native) return;
+  try {
+    let permiso = (await LN.checkPermissions()).display;
+    if (permiso !== 'granted') permiso = (await LN.requestPermissions()).display;
+    nativePerm = permiso;
+    if (permiso === 'granted' && HA?.bateria && !localStorage.getItem('hydra:bateria')) {
+      localStorage.setItem('hydra:bateria', '1');
+      await HA.bateria();
+    }
+    render();
+    schedule();
+  } catch (e) { console.warn('No se pudieron pedir los permisos', e); }
+}
+
 // Con la racha compartida, pide permiso y registra este teléfono para recibir pellizcos al instante.
 async function prepararPush() {
   if (!HA?.tokenPush || tokenPedido || Nube.estado !== 'unido') return;
@@ -1532,6 +1548,7 @@ initPager();
 document.fonts?.ready.then(() => placePills(q('#view'))); // con la fuente cargada cambian los anchos
 window.addEventListener('resize', () => placePills(q('#view')));
 render({ keep: false, animate: true });
+pedirPermisos();
 if (native) {
   initNative().then(() => { render(); schedule(); });
   HA.addListener('registro', () => schedule()); // botón pulsado con la app abierta
