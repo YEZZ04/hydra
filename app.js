@@ -26,6 +26,8 @@ function load() {
 
 let state = load();
 let draft = null; // perfil en edición, se guarda al confirmar
+let calMes = 0;   // calendario: meses hacia atrás (0 = el actual)
+let calDia = null; // día tocado en el calendario
 const save = () => localStorage.setItem(STORE, JSON.stringify(state));
 const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -40,7 +42,8 @@ document.documentElement.classList.toggle('lite', lite);
 // Dentro de la app de Android (Capacitor) los avisos son nativos y suenan con la app cerrada.
 const Cap = window.Capacitor;
 const native = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
-const LN = native ? Cap.Plugins.LocalNotifications : null;
+const LN = native ? Cap.Plugins.LocalNotifications : null; // permisos y canales
+const HA = native ? Cap.Plugins.HydraAvisos : null; // avisos con botones (código Java propio)
 let nativePerm = 'prompt'; // 'granted' | 'denied' | 'prompt'
 
 /* ---------- Cálculos ---------- */
@@ -55,8 +58,9 @@ const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 // Estimación orientativa (no es consejo médico), redondeada a 100 ml.
 // Base: la regla por peso que cita Omni Calculator (libras ÷ 2 = onzas líquidas al día),
 // es decir unos 32,6 ml por kilo. https://www.omnicalculator.com/health/water-intake
+// Hydra pide el 80 % de esa cifra, porque parte del agua del día viene de la comida.
 // Género, edad y altura son ajustes pequeños propios de Hydra, no de esa calculadora.
-const ML_POR_KG = 2.20462 / 2 * 29.5735;
+const ML_POR_KG = 2.20462 / 2 * 29.5735 * 0.8;
 const GENERO = { Hombre: 1, Mujer: 0.95, Otro: 0.975 };
 const porEdad = (edad) => (edad <= 55 ? 1 : edad <= 65 ? 0.92 : 0.87);
 const autoGoal = (p) => {
@@ -71,9 +75,10 @@ const VASO = 200; // ml de un vaso, para el "≈ N vasos"
 const goalOf = (p) => (p.modo === 'propia' && p.acepto ? Math.round(p.meta * 1000) : autoGoal(p));
 
 const today = () => state.days[dayKey(new Date())] || { ml: 0, goal: goalOf(state.profile) };
-const met = (key) => !!state.days[key] && state.days[key].ml >= state.days[key].goal;
+const RACHA_MIN = 0.8; // un día cuenta para la racha desde el 80 % de la meta
+const met = (key) => !!state.days[key] && state.days[key].ml >= state.days[key].goal * RACHA_MIN;
 
-// Días seguidos con la meta cumplida. Hoy suma solo si ya se cumplió.
+// Días seguidos llegando al mínimo. Hoy suma solo si ya llegó.
 function streak() {
   let d = new Date();
   if (!met(dayKey(d))) d = addDays(d, -1);
@@ -100,20 +105,64 @@ function nextReminder(now = new Date()) {
   return null;
 }
 
+const fechaDe = (key) => { const [y, m, d] = key.split('-').map(Number); return new Date(y, m - 1, d); };
 const hhmm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
-// El mensaje cambia según cuánto falta, para que no suene siempre igual.
+// Lo que falta se reparte entre los avisos que quedan hoy: 1 o 2 vasos cada vez.
+// El mismo cálculo está en android-app/java/app/hydra/agua/Avisos.java.
+function vasosSugeridos(falta, ahora = new Date()) {
+  let quedan = 0;
+  for (let t = nextReminder(ahora); t && dayKey(t) === dayKey(ahora); t = nextReminder(t)) quedan++;
+  return clamp(Math.ceil(falta / (VASO * Math.max(1, quedan))), 1, 2);
+}
+
 function reminderBody() {
   const t = today();
   const falta = Math.max(0, t.goal - t.ml);
-  const pct = t.ml / t.goal;
-  if (!falta) return `Ya cumpliste tu meta de ${fmt(t.goal)} ml. Un sorbo más si tenés sed.`;
-  if (pct < 0.6) return `Llevás ${fmt(t.ml)} de ${fmt(t.goal)} ml. Un vaso ahora y seguís en ritmo.`;
-  if (pct < 0.85) return `Vas muy bien, te faltan ${fmt(falta)} ml para tu meta.`;
-  return `Ya casi llegás: solo ${fmt(falta)} ml más.`;
+  if (!falta) return `Ya cumpliste tu meta de ${fmt(t.goal)} ml.`;
+  const vasos = vasosSugeridos(falta);
+  return `Llevás ${fmt(t.ml)} de ${fmt(t.goal)} ml. Ahora te ${vasos === 1 ? 'toca 1 vaso' : 'tocan 2 vasos'}.`;
 }
-const TITULOS = ['Hora de un vaso de agua', 'Un sorbo y seguís', 'Tu cuerpo te lo agradece'];
-let avisosEnviados = 0;
+// Las mismas frases están en android-app/java/app/hydra/agua/Avisos.java.
+const FRASES = ['Hora de tomar agua', '¡A hidratarse!', 'Tu cuerpo te pide agua', 'Un vasito y seguimos', 'Pausa de agua',
+  '¿Ya tomaste agua?', 'Agua ahora, gracias después', 'Tu cerebro también tiene sed', 'Un trago de energía', 'No esperes a tener sed',
+  'Refrescate un momento', 'Tu piel te lo va a agradecer', 'Momento de recargar', 'Gota a gota se llega', 'Hidratarse es quererse',
+  'Alguien quiere que tomes agua', 'Salud: levantá ese vaso', 'Estirate y tomá agua', 'El agua te está esperando'];
+// Frasecita tierna, mezclada con las demás: cambia según el género del perfil.
+const TE_QUIERO = { Mujer: 'Te quiero hidratada y conmigo', Hombre: 'Te quiero hidratado y conmigo', Otro: 'Te quiero con agua y conmigo' };
+const todasLasFrases = (genero) => [...FRASES, TE_QUIERO[genero] || TE_QUIERO.Otro];
+let ultimaFrase = -1;
+const FRASE_RACHA = 'Cuidá tu racha, tomá agua';
+// La racha está en juego de noche (desde las 20:00) si falta poco (hasta 3 vasos) para que el día cuente.
+function rachaEnJuego(ml, goal, ahora = new Date()) {
+  const falta = goal * RACHA_MIN - ml;
+  return ahora.getHours() >= 20 && falta > 0 && falta <= 3 * VASO;
+}
+// Al azar, sin repetir la anterior; si la racha está en juego, se avisa de eso.
+function frase() {
+  const t = today();
+  if (rachaEnJuego(t.ml, t.goal)) return FRASE_RACHA;
+  const lista = todasLasFrases(state.profile.genero);
+  let i;
+  do { i = Math.floor(Math.random() * lista.length); } while (i === ultimaFrase);
+  ultimaFrase = i;
+  return lista[i];
+}
+
+// Lo máximo que suman en un día los avisos si se responde "2 vasos" a todos.
+function avisoCorto() {
+  const meta = today().goal;
+  const max = cubrenLosAvisos();
+  return meta > max ? `Con este horario los avisos suman hasta ${litros(max)} L y tu meta es ${litros(meta)} L. Acortá el intervalo.` : '';
+}
+
+function cubrenLosAvisos() {
+  const a = state.avisos;
+  const start = a.noche ? minutes(a.desde) : 0;
+  let end = a.noche ? minutes(a.hasta) : 24 * 60 - 1;
+  if (end <= start) end += 24 * 60;
+  return (Math.floor((end - start) / a.intervalo) + 1) * 2 * VASO;
+}
 
 /* ---------- Íconos ---------- */
 
@@ -185,7 +234,7 @@ const glow = (style, color, alpha, stop = 62) =>
 /* ---------- Componentes ---------- */
 
 // La barra vive fuera de las pantallas: así la píldora se desliza entre secciones.
-const TAB_ROUTES = ['hoy', 'logros', 'avisos'];
+const TAB_ROUTES = ['hoy', 'logros', 'avisos', 'meta'];
 const tabs = () => `<nav class="tabs glass hidden" aria-label="Secciones"><span class="tab-pill" aria-hidden="true"></span>${[
   ['hoy', 'drop', 'Hoy'], ['logros', 'medal', 'Logros'], ['avisos', 'bell', 'Avisos'], ['meta', 'user', 'Perfil']
 ].map(([route, icon, label]) =>
@@ -225,7 +274,7 @@ const screens = {
     ${glow('width:420px;height:420px;right:-170px;top:260px', '56,189,248', .28, 65)}
     ${glow('width:360px;height:360px;left:-160px;top:-80px', '14,165,233', .22, 65)}
     ${waves()}
-    <div class="content" style="gap:12px">
+    <div class="content${state.ready ? ' with-nav' : ''}" style="gap:12px">
       <div style="display:flex;align-items:center;gap:12px;margin-bottom:4px">${backLink(state.ready ? 'hoy' : '')}<h1>Tu meta diaria</h1></div>
       <div class="glass card">
         ${field('peso', 'Peso', 'kg', 20, 300)}
@@ -285,7 +334,7 @@ const screens = {
       <div class="today-head">
         <div style="display:flex;flex-direction:column;gap:4px"><span class="today-date">${date[0].toUpperCase() + date.slice(1)}</span><h1>Hoy</h1></div>
         <div style="display:flex;align-items:center;gap:8px">
-          <a class="streak glass" data-streak-link href="#/logros" aria-label="Racha de ${n} días, ver logros">${svg(16, PATHS.drop, { width: 2.2, stroke: '#7dd3fc' })}<span data-streak>${n} ${n === 1 ? 'día' : 'días'}</span></a>
+          <a class="streak glass" data-streak-link href="#/calendario" aria-label="Racha de ${n} días, ver calendario">${svg(16, PATHS.drop, { width: 2.2, stroke: '#7dd3fc' })}<span data-streak>${n} ${n === 1 ? 'día' : 'días'}</span></a>
           <a class="icon-btn glass" href="#/avisos" aria-label="Avisos">${svg(18, PATHS.bell)}</a>
         </div>
       </div>
@@ -333,8 +382,9 @@ const screens = {
           <span class="preview-icon"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="#7dd3fc" stroke-width="1.4" stroke-linecap="round"><path d="M2 16 C 6 8 14 6 18 10 C 21 13 18 17 15 15 C 13 14 14 11 16 12"/><path d="M2 21 c 4 -3 8 -3 12 0 s 8 3 10 0"/></svg></span>
           <span style="display:flex;flex-direction:column;gap:3px;flex:1">
             <span style="display:flex;justify-content:space-between;font-size:12px;color:var(--dim)"><span style="font-weight:600;letter-spacing:1px">HYDRA</span><span>ahora</span></span>
-            <span style="font-size:15px;font-weight:600;color:var(--title)">${TITULOS[0]}</span>
+            <span style="font-size:15px;font-weight:600;color:var(--title)">${frase()}</span>
             <span style="font-size:13px;line-height:1.4;color:var(--muted)">${reminderBody()}</span>
+            <span style="display:flex;gap:18px;margin-top:6px;font-size:13px;font-weight:600;color:var(--accent)"><span>1 vaso</span><span>2 vasos</span><span>Ahora no</span></span>
           </span>
         </button>
       </div>
@@ -346,12 +396,66 @@ const screens = {
           ${time('desde', 'Desde')}
           ${time('hasta', 'Hasta')}
         </div>
+        <small class="inset" data-cubren style="color:var(--muted)">${avisoCorto()}</small>
       </div>
       <div class="glass card">
         ${toggle('sonido', 'Sonido de cristal', 'Una campanilla suave, sin alarma')}
         ${toggle('noche', 'Pausar de noche', 'Fuera del horario no avisa')}
         ${toggle('vibrar', 'Solo vibrar', 'Sin sonido en reuniones')}
       </div>
+    </div>
+  </div>`;
+  },
+
+  calendario: () => {
+    const hoy = new Date();
+    const hoyKey = dayKey(hoy);
+    const inicio = Object.keys(state.days).sort()[0] || hoyKey;
+    const primero = new Date(hoy.getFullYear(), hoy.getMonth() + calMes, 1);
+    const dias = new Date(primero.getFullYear(), primero.getMonth() + 1, 0).getDate();
+    const hueco = (primero.getDay() + 6) % 7; // la semana empieza el lunes
+    const datos = (key) => (key === hoyKey ? today() : state.days[key] || { ml: 0, goal: goalOf(state.profile) });
+    const pctDe = (d) => Math.round(d.ml / d.goal * 100);
+    const celdas = Array.from({ length: dias }, (_, i) => {
+      const key = dayKey(new Date(primero.getFullYear(), primero.getMonth(), i + 1));
+      if (key < inicio || key > hoyKey) return `<span class="cal-day off"><b>${i + 1}</b></span>`;
+      const d = datos(key);
+      const clase = `${d.ml >= d.goal * RACHA_MIN ? ' done' : ''}${key === hoyKey ? ' today' : ''}`;
+      return `<button type="button" class="cal-day${clase}" data-action="dia" data-value="${key}" aria-label="Día ${i + 1}: ${pctDe(d)} %" aria-pressed="${key === calDia}" style="--p:${Math.min(100, pctDe(d))}%"><b>${i + 1}</b></button>`;
+    }).join('');
+
+    // Resumen desde el primer día.
+    let contados = 0, logrados = 0, suma = 0;
+    for (let d = fechaDe(inicio); dayKey(d) <= hoyKey; d = addDays(d, 1)) {
+      const x = datos(dayKey(d));
+      contados++;
+      suma += Math.min(100, pctDe(x));
+      if (x.ml >= x.goal * RACHA_MIN) logrados++;
+    }
+
+    const elegido = calDia && calDia >= inicio && calDia <= hoyKey ? calDia : hoyKey;
+    const d = datos(elegido);
+    const largo = (key, extra) => new Intl.DateTimeFormat('es', { day: 'numeric', month: 'long', ...extra }).format(fechaDe(key));
+    const mes = new Intl.DateTimeFormat('es', { month: 'long', year: 'numeric' }).format(primero);
+    const flecha = (v, icono, label, activa) => `<button type="button" class="step" data-action="mes" data-value="${v}" aria-label="${label}"${activa ? '' : ' disabled'}>${svg(18, icono, { width: 2.2 })}</button>`;
+    return `<div class="screen">
+    ${glow('width:440px;height:440px;left:-120px;top:-80px', '56,189,248', .26)}${waves()}
+    <div class="content">
+      <div style="display:flex;align-items:center;gap:14px">${backLink('hoy')}<h1>Calendario</h1></div>
+      <div class="glass card cal-summary">
+        <span><b>${streak()}</b><small>racha</small></span>
+        <span><b>${logrados} de ${contados}</b><small>días con 80 % o más</small></span>
+        <span><b>${Math.round(suma / contados)}%</b><small>promedio</small></span>
+      </div>
+      <div class="glass card cal">
+        <div class="cal-head">${flecha(-1, PATHS.back, 'Mes anterior', dayKey(primero).slice(0, 7) > inicio.slice(0, 7))}<span>${mes[0].toUpperCase() + mes.slice(1)}</span>${flecha(1, PATHS.chevron, 'Mes siguiente', calMes < 0)}</div>
+        <div class="cal-grid">${['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((l) => `<span class="cal-week">${l}</span>`).join('')}${'<span></span>'.repeat(hueco)}${celdas}</div>
+      </div>
+      <div class="glass card cal-detail" aria-live="polite">
+        <span>${largo(elegido)}</span><b>${pctDe(d)}%</b>
+        <small>${fmt(d.ml)} de ${fmt(d.goal)} ml</small>
+      </div>
+      <span class="note" style="text-align:center">Empezaste el ${largo(inicio, { year: 'numeric' })}</span>
     </div>
   </div>`;
   },
@@ -386,7 +490,7 @@ const screens = {
           <div style="display:flex;flex-direction:column;gap:2px;min-width:0">
             <span style="font-size:13px;color:var(--dim)">Tu rango actual</span>
             <span style="font-family:var(--display);font-weight:700;font-size:28px;line-height:34px;color:var(--title)">${rank.nombre}</span>
-            <span style="font-size:15px;color:var(--soft)"><b style="font-family:var(--round);color:var(--accent)">${racha} ${racha === 1 ? 'día' : 'días'}</b> seguidos cumpliendo tu meta</span>
+            <span style="font-size:15px;color:var(--soft)"><b style="font-family:var(--round);color:var(--accent)">${racha} ${racha === 1 ? 'día' : 'días'}</b> seguidos llegando al 80 % o más</span>
           </div>
         </div>
         <div style="display:flex;flex-direction:column;gap:8px">
@@ -397,6 +501,7 @@ const screens = {
       <div class="glass card" style="padding:14px 16px;display:flex;flex-direction:column;gap:10px">
         <span class="label">Esta semana</span>
         <div class="week">${semana}</div>
+        <a href="#/calendario" class="cal-link">Ver calendario completo</a>
       </div>
       <div class="section">
         <span class="label inset">Rangos</span>
@@ -501,7 +606,8 @@ function paintHoy(pulse) {
 
 function paintTabs(name) {
   const bar = q('.tabs');
-  const i = TAB_ROUTES.indexOf(name);
+  // Antes de guardar la primera meta, Perfil es el paso inicial: sin barra.
+  const i = name === 'meta' && !state.ready ? -1 : TAB_ROUTES.indexOf(name);
   bar.classList.toggle('hidden', i < 0);
   bar.querySelectorAll('[data-tab]').forEach((a) => {
     if (a.dataset.tab === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -557,6 +663,8 @@ function render({ keep = true, animate = false } = {}) {
 }
 
 const actions = {
+  mes: (v) => { calMes += Number(v); calDia = null; },
+  dia: (v) => { calDia = v; },
   genero: (v, b) => { draft.genero = v; setPressed(b); paintAuto(); return false; },
   modo: (v) => { draft.modo = v; },
   ajustar: (v) => {
@@ -586,7 +694,7 @@ const actions = {
     schedule(); // el próximo aviso toma el progreso nuevo
     return false;
   },
-  intervalo: (v, b) => { state.avisos.intervalo = Number(v); save(); schedule(); setPressed(b); return false; },
+  intervalo: (v, b) => { state.avisos.intervalo = Number(v); save(); schedule(); setPressed(b); q('[data-cubren]').textContent = avisoCorto(); return false; },
   alternar: (v, b) => {
     state.avisos[v] = !state.avisos[v];
     save(); schedule();
@@ -647,6 +755,8 @@ app.addEventListener('change', (e) => {
 
 window.addEventListener('hashchange', () => {
   draft = null;
+  calMes = 0;
+  calDia = null;
   // Si la sección ya se vio deslizando, se dibuja igual que estaba, sin repetir la entrada.
   const quiet = quietRender;
   quietRender = false;
@@ -655,7 +765,7 @@ window.addEventListener('hashchange', () => {
 });
 
 /* ---------- Deslizar entre secciones ---------- */
-// Hoy, Logros y Avisos forman un carrusel igual que la barra de abajo: la pantalla sigue al dedo,
+// Hoy, Logros, Avisos y Perfil forman un carrusel igual que la barra de abajo: la pantalla sigue al dedo,
 // la vecina asoma por el lado y la píldora de la barra se mueve en la misma proporción
 // (la pantalla recorre todo el ancho cuando la píldora recorre un botón). Tocar la barra hace
 // el mismo deslizamiento.
@@ -722,7 +832,7 @@ function initPager() {
   view.addEventListener('pointerdown', (e) => {
     if (pager || (e.pointerType === 'mouse' && e.button !== 0)) return;
     const i = TAB_ROUTES.indexOf(route());
-    if (i < 0 || e.target.closest('input, textarea, select')) return;
+    if (i < 0 || !state.ready || e.target.closest('input, textarea, select')) return;
     pager = { id: e.pointerId, i, x: e.clientX, y: e.clientY, lock: false, x0: 0, dx: 0, v: 0, lx: 0, lt: 0,
       cur: view.firstElementChild, nb: null, dir: 0, near: i, w: view.clientWidth };
   });
@@ -777,7 +887,7 @@ function initPager() {
     if (!a) return;
     const i = TAB_ROUTES.indexOf(route());
     const j = TAB_ROUTES.indexOf(a.dataset.tab);
-    if (i < 0 || j < 0 || i === j) return; // Perfil y demás van por su camino normal
+    if (!state.ready || i < 0 || j < 0 || i === j) return; // las demás van por su camino normal
     e.preventDefault();
     if (pager) return;
     const dir = j > i ? 1 : -1;
@@ -832,11 +942,11 @@ async function remind() {
   else if (a.sonido) playTone();
   if ('Notification' in window && Notification.permission === 'granted') {
     const reg = await navigator.serviceWorker?.getRegistration();
-    const title = TITULOS[avisosEnviados++ % TITULOS.length];
+        const titulo = frase();
     // Con la app a la vista suena el tono de Hydra; si no, el sistema usa el suyo.
     const options = { body: reminderBody(), icon: 'icons/icon-192.png', tag: 'hydra', renotify: true, vibrate: [120, 80, 120], silent: visible || a.vibrar || !a.sonido };
-    if (reg) reg.showNotification(title, options);
-    else new Notification(title, options);
+    if (reg) reg.showNotification(titulo, options);
+    else new Notification(titulo, options);
   }
 }
 
@@ -844,7 +954,6 @@ async function remind() {
 
 // Un canal por modo: en Android el sonido lo fija el canal, no cada aviso.
 const CANALES = { sonido: 'hydra-cristal-v1', vibrar: 'hydra-vibrar-v1', silencio: 'hydra-silencio-v1' };
-const GENERICOS = ['Un vaso ahora y seguís en ritmo.', 'Tu cuerpo te lo agradece, tomá un poco.', 'Un sorbo de agua y seguís.'];
 const canalActual = () => (state.avisos.vibrar ? CANALES.vibrar : state.avisos.sonido ? CANALES.sonido : CANALES.silencio);
 
 async function initNative() {
@@ -860,30 +969,40 @@ async function initNative() {
   Cap.Plugins.StatusBar?.setBackgroundColor({ color: '#050c16' }).catch(() => {});
 }
 
+// Suma a la app lo que se anotó con los botones de las notificaciones.
+async function recogerRegistros() {
+  const { registros = [] } = await HA.recoger();
+  registros.forEach(({ dia, ml }) => {
+    const d = state.days[dia] || { ml: 0, goal: goalOf(state.profile) };
+    state.days[dia] = { ml: d.ml + Number(ml), goal: d.goal };
+  });
+  if (!registros.length) return;
+  save();
+  if (route() !== 'meta') render();
+}
+
 // Deja programados los próximos avisos; Android los entrega aunque la app esté cerrada.
-async function scheduleNative() {
+async function programarNativo() {
   try {
-    const pending = await LN.getPending();
-    if (pending.notifications.length) await LN.cancel({ notifications: pending.notifications.map(({ id }) => ({ id })) });
-    if (!state.ready || nativePerm !== 'granted') return;
-    const notifications = [];
+    // Avisos que dejaron programados las versiones anteriores (sin botones).
+    const viejos = await LN.getPending();
+    if (viejos.notifications.length) await LN.cancel({ notifications: viejos.notifications.map(({ id }) => ({ id })) });
+    await recogerRegistros();
+    const tiempos = [];
     let from = new Date();
-    for (let i = 0; i < 60; i++) {
-      const at = nextReminder(from);
-      if (!at) break;
-      notifications.push({
-        id: 100 + i,
-        title: TITULOS[i % TITULOS.length],
-        body: i === 0 ? reminderBody() : GENERICOS[i % GENERICOS.length],
-        schedule: { at, allowWhileIdle: true },
-        channelId: canalActual(),
-        smallIcon: 'ic_stat_hydra'
-      });
-      from = at;
+    while (state.ready && nativePerm === 'granted' && tiempos.length < 60) {
+      from = nextReminder(from);
+      if (!from) break;
+      tiempos.push(from.getTime());
     }
-    if (notifications.length) await LN.schedule({ notifications });
+    const t = today();
+    await HA.programar({ tiempos: tiempos.join(','), dia: dayKey(new Date()), ml: t.ml, meta: state.ready ? t.goal : 0, metaBase: state.ready ? goalOf(state.profile) : 0, canal: canalActual(), genero: state.profile.genero });
   } catch (err) { console.warn('No se pudieron programar los avisos', err); }
 }
+
+// Una programación cada vez, para que dos seguidas no se pisen.
+let cola = Promise.resolve();
+const scheduleNative = () => { cola = cola.then(programarNativo); return cola; };
 
 async function testNative() {
   try {
@@ -892,10 +1011,10 @@ async function testNative() {
       render();
       if (nativePerm !== 'granted') return;
     }
-    await LN.schedule({ notifications: [{ id: 1, title: TITULOS[0], body: reminderBody(), schedule: { at: new Date(Date.now() + 1500) }, channelId: canalActual(), smallIcon: 'ic_stat_hydra' }] });
+    await scheduleNative();
+    await HA.probar();
   } catch (err) { console.warn('No se pudo mostrar el aviso de prueba', err); }
 }
-
 function schedule() {
   if (native) { scheduleNative(); return; }
   clearTimeout(timer);
@@ -909,12 +1028,18 @@ function schedule() {
   }, next.getTime() - Date.now());
 }
 
+const hoyGuardado = state.days[dayKey(new Date())];
+if (state.ready && hoyGuardado) { hoyGuardado.goal = goalOf(state.profile); save(); }
+
 app.innerHTML = `<div id="view"></div>${tabs()}`;
 initPager();
 document.fonts?.ready.then(() => placePills(q('#view'))); // con la fuente cargada cambian los anchos
 window.addEventListener('resize', () => placePills(q('#view')));
 render({ keep: false, animate: true });
-if (native) initNative().then(() => { render(); schedule(); });
-else schedule();
+if (native) {
+  initNative().then(() => { render(); schedule(); });
+  HA.addListener('registro', () => schedule()); // botón pulsado con la app abierta
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) schedule(); });
+} else schedule();
 
 if (!native && 'serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

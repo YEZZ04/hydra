@@ -244,6 +244,30 @@ h1 { margin: 0; font-family: var(--display); font-weight: 700; font-size: 34px; 
 .segmented button { position: relative; z-index: 1; }
 .segmented button[aria-pressed="true"] { background: transparent; box-shadow: none; }
 
+/* Calendario de la racha */
+.cal-summary { display: flex; justify-content: space-between; gap: 8px; padding: 14px 16px; text-align: center; }
+.cal-summary span { display: flex; flex-direction: column; flex: 1; }
+.cal-summary b { font-family: var(--round); font-size: 20px; color: var(--accent); }
+.cal-summary small, .cal-detail small { font-size: 12px; color: var(--muted); }
+.cal { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+.cal-head { display: flex; align-items: center; justify-content: space-between; font-weight: 600; color: var(--title); }
+.cal-head .step:disabled { opacity: .3; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; justify-items: center; }
+.cal-week { font-size: 11px; color: var(--dim); }
+/* Cada día es un círculo con un aro fino que se llena según el porcentaje */
+.cal-day { position: relative; width: 100%; max-width: 42px; aspect-ratio: 1; padding: 0; border: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; font: inherit; color: var(--text); background: none; }
+.cal-day::before { content: ''; position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(var(--accent) var(--p, 0%), rgba(255,255,255,.12) 0); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px)); mask: radial-gradient(farthest-side, transparent calc(100% - 3.5px), #000 calc(100% - 3px)); }
+.cal-day b { font-size: 13px; font-weight: 600; }
+.cal-day.done { background: radial-gradient(circle, rgba(125,211,252,.28) 62%, transparent 64%); }
+.cal-day.today b { color: var(--accent); }
+.cal-day[aria-pressed="true"] { background: radial-gradient(circle, var(--accent) 62%, transparent 64%); color: var(--on-accent); }
+.cal-day[aria-pressed="true"] b { color: var(--on-accent); }
+.cal-day.off { opacity: .3; }
+.cal-day.off::before { display: none; }
+.cal-detail { display: grid; grid-template-columns: 1fr auto; align-items: center; padding: 12px 16px; }
+.cal-detail b { font-family: var(--round); font-size: 20px; color: var(--accent); }
+.cal-link { display: block; text-align: center; font-size: 14px; font-weight: 600; color: var(--accent); text-decoration: none; padding: 6px; }
+
 /* Pantallas bajas (S9, S10 y Tecno, descontadas las barras de Android): todo un poco más
    compacto para que cada sección entre sin tener que desplazarse */
 @media (max-height: 720px) {

@@ -52,15 +52,19 @@ jobs:
             --iconBackgroundColor '#050c16' --iconBackgroundColorDark '#050c16' \
             --splashBackgroundColor '#050c16' --splashBackgroundColorDark '#050c16'
           RES=android/app/src/main/res
-          mkdir -p $RES/raw $RES/drawable
+          mkdir -p $RES/raw $RES/drawable $RES/layout $RES/xml
           cp res/raw/cristal.wav $RES/raw/
-          cp res/drawable/ic_stat_hydra.xml $RES/drawable/
+          cp res/drawable/*.xml $RES/drawable/
+          cp res/layout/*.xml $RES/layout/
+          cp res/xml/*.xml $RES/xml/
+          cp -r java/. android/app/src/main/java/
           npx cap sync android
 
       - name: Ajustar permisos, versión y orientación
         working-directory: android-app/android/app
         run: |
           sed -i 's#<application#<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />\n    <application#' src/main/AndroidManifest.xml
+          sed -i 's#</application>#    <receiver android:name=".AvisosReceiver" android:exported="false">\n            <intent-filter>\n                <action android:name="android.intent.action.BOOT_COMPLETED" />\n                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />\n            </intent-filter>\n        </receiver>\n        <receiver android:name=".AvisosWidget" android:exported="false" android:label="Hydra">\n            <intent-filter>\n                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />\n            </intent-filter>\n            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_hydra_info" />\n        </receiver>\n    </application>#' src/main/AndroidManifest.xml
           sed -i 's#android:name=".MainActivity"#android:name=".MainActivity"\n            android:screenOrientation="portrait"#' src/main/AndroidManifest.xml
           sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/; s/versionName \"1.0\"/versionName \"${VERSION}\"/" build.gradle
           grep -n "versionCode\|versionName" build.gradle
