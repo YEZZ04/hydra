@@ -440,6 +440,7 @@ const screens = {
       </div>` : ''}
       <button type="button" class="primary${bloqueado ? ' disabled' : ''}" data-save ${bloqueado ? 'disabled' : 'data-action="guardar"'}>${bloqueado ? 'Aceptá el aviso para guardar' : 'Guardar y empezar'}</button>
       ${propia ? '' : '<p class="disclaimer">Es una estimación orientativa. Si tenés una condición médica, consultá a tu médico.</p>'}
+      ${Nube.nombre ? `<div class="glass card nube"><div class="nube-texto"><small>Tu nombre en la racha</small><b>${escapar(Nube.nombre)}</b></div><button type="button" class="nube-boton" data-action="nombreAbrir">Cambiar</button></div>` : ''}
       ${Nube.recuperacion ? `<div class="glass card nube"><div class="nube-texto"><small>Tu código de recuperación · anotalo</small><b class="nube-clave">${escapar(Nube.recuperacion)}</b></div><button type="button" class="nube-boton" data-action="codigoAbrir">Cambiar</button></div>` : ''}
       <button type="button" class="nube-boton" data-action="recuperarAbrir">Recuperar datos con un código</button>
       <button type="button" class="nube-boton" data-action="politicaAbrir">Políticas de uso</button>
@@ -677,18 +678,22 @@ function nubeTarjeta() {
     return fila(`Tu código: ${escapar(Nube.codigo)}`, Nube.error ? 'Sin conexión, reintenta solo' : 'Pasáselo a tu compañero o escribí el suyo en Racha', boton('rachaUnirme', 'Conectar'));
   }
   if (e !== 'unido') return '';
-  const salir = boton('nubeDejar', confirmarDejar ? '¿Seguro?' : 'Dejar');
+  // Toda la tarjeta lleva a la pestaña Racha.
+  const irse = (html) => html.replace('class="glass card nube"', 'class="glass card nube" data-action="irRacha"');
+  const ver = boton('irRacha', 'Ver racha');
   const o = Nube.otro;
-  if (!o) return fila('Conectado', Nube.error ? 'Sin conexión, reintenta solo' : 'Todavía no hay datos de tu compañero de racha', salir);
+  if (!o) return irse(fila('Conectado', Nube.error ? 'Sin conexión, reintenta solo' : 'Todavía no hay datos de tu compañero de racha', ver));
   const hoy = o.dia === dayKey(new Date());
   const ml = hoy ? o.ml : 0;
   const pct = o.meta ? Math.round((ml / o.meta) * 100) : 0;
-  return fila(`${escapar(o.nombre)} · ${pct} %`,
-    `${hoy ? `${fmt(ml)} de ${fmt(o.meta)} ml` : 'Hoy todavía no registró'} · racha ${o.racha} ${o.racha === 1 ? 'día' : 'días'}`, salir);
+  return irse(fila(`${escapar(o.nombre)} · ${pct} %`,
+    `${hoy ? `${fmt(ml)} de ${fmt(o.meta)} ml` : 'Hoy todavía no registró'} · racha ${o.racha} ${o.racha === 1 ? 'día' : 'días'}`, ver));
 }
 
 // Pregunta una sola vez, cuando la meta ya está guardada.
 function paintNube() {
+  // En medio de un deslizamiento no se redibuja, para que no se trabe.
+  if (pager?.lock || pager?.fin) { setTimeout(paintNube, 500); return; }
   darSesion();
   prepararPush();
   const hueco = q('#view [data-nube]');
@@ -751,7 +756,8 @@ function rachaContenido() {
       `<button type="button" class="primary" data-action="rachaUnirme">Unirme</button>`);
   }
   const o = Nube.otro;
-  if (!o) return tarjeta('Falta tu compañero', 'Cuando la otra persona abra Hydra, aparece acá.');
+  const dejar = `<button type="button" class="nube-boton" data-action="nubeDejar">${confirmarDejar ? '¿Seguro?' : 'Dejar de compartir'}</button>`;
+  if (!o) return tarjeta('Falta tu compañero', 'Cuando la otra persona abra Hydra, aparece acá.', dejar);
   const nombre = escapar(o.nombre || 'Tu compañero');
   const suyos = (o.logrados || '').split(',').filter(Boolean);
   const n = rachaJuntos(suyos);
@@ -779,7 +785,8 @@ function rachaContenido() {
     <div class="glass card">${fila('Vos', yo.ml, yo.goal)}${o.dia === hoy ? fila(nombre, o.ml, o.meta) : `<p class="note">${nombre} todavía no registró agua hoy.</p>`}</div>
     <div class="glass card racha-semana">${semana}</div>
     <button type="button" class="primary" data-action="pellizcar">Pellizcar a ${nombre}</button>
-    <p class="note" style="text-align:center" data-pellizco-aviso>${Nube.instantaneo ? 'Le llega como notificación, aunque tenga Hydra cerrada.' : 'Lo verá en cuanto abra Hydra.'}</p>`;
+    <p class="note" style="text-align:center" data-pellizco-aviso>${Nube.instantaneo ? 'Le llega como notificación, aunque tenga Hydra cerrada.' : 'Lo verá en cuanto abra Hydra.'}</p>
+    ${dejar}`;
 }
 
 function paintRacha() {
@@ -1172,9 +1179,24 @@ const actions = {
     return false;
   },
   nubeAbrir: () => { Nube.volverAPreguntar(); return false; },
+  // Desliza hasta la pestaña Racha, igual que al tocar la barra.
+  irRacha: () => { q('[data-tab="racha"]').click(); return false; },
+  nombreAbrir: () => {
+    hojaRecuperar('Cambiar mi nombre', `<p>Así te ve la otra persona.</p><input class="nube-nombre" data-nuevo-nombre maxlength="24" aria-label="Tu nombre" value="${escapar(Nube.nombre)}">
+      <button type="button" class="primary" data-action="nombreGuardar">Guardar</button>`);
+    return false;
+  },
+  nombreGuardar: () => {
+    const nombre = q('[data-nuevo-nombre]').value.trim();
+    if (!nombre) { q('[data-rec-aviso]').textContent = 'Escribí tu nombre.'; return false; }
+    Nube.cambiarNombre(nombre);
+    cerrarHoja(q('.recuperar'));
+    render();
+    return false;
+  },
   // La hoja para unirse se muestra en Hoy; el código se escribe en Racha.
   rachaUnirme: () => {
-    if (Nube.estado === 'solicitado') { location.hash = '#/racha'; return false; }
+    if (Nube.estado === 'solicitado') return actions.irRacha();
     if (Nube.estado === 'no') Nube.volverAPreguntar();
     location.hash = '#/hoy';
     return false;

@@ -42,7 +42,10 @@ a:focus-visible, button:focus-visible, input:focus-visible { outline: 2px solid 
    arrastre lateral queda para cambiar de sección. */
 .screen { position: relative; height: 100%; overflow: hidden auto; overscroll-behavior: none; touch-action: pan-y; scrollbar-width: none; }
 html, body { overflow: hidden; }
-.screen.pager { position: absolute; inset: 0; pointer-events: none; }
+.screen.pager { position: absolute; inset: 0; pointer-events: none; will-change: transform; }
+/* El dibujo de fondo se pinta una sola vez y al deslizar solo se mueve. */
+.backdrop { transform: translateZ(0); }
+[data-action="irRacha"] { cursor: pointer; }
 .screen::-webkit-scrollbar { display: none; }
 .content { position: relative; display: flex; flex-direction: column; gap: 16px; padding: max(62px, calc(var(--sat) + 12px)) 16px 24px; }
 .content.with-nav { padding-bottom: calc(max(24px, var(--sab)) + 70px); } /* justo el alto de la barra */

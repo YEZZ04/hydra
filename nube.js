@@ -268,6 +268,13 @@ const Nube = (() => {
       });
     },
 
+    cambiarNombre(nombre) {
+      n.nombre = nombre.trim().slice(0, 24);
+      delete n.respaldado; // la copia también guarda el nombre
+      guardar();
+      this.sincronizar(0);
+    },
+
     ahoraNo() { n.estado = 'no'; guardar(); alCambiar(); },
 
     // Borra lo compartido desde este teléfono.
