@@ -52,7 +52,8 @@ const Nube = (() => {
   }
 
   const aCampos = (o) => ({ fields: Object.fromEntries(Object.entries(o).map(([k, v]) =>
-    [k, typeof v === 'number' ? { integerValue: String(Math.round(v)) } : { stringValue: v }])) });
+    [k, typeof v === 'number' ? { integerValue: String(Math.round(v)) }
+      : Array.isArray(v) ? { arrayValue: { values: v.map((x) => ({ stringValue: x })) } } : { stringValue: v }])) });
   const deCampos = (doc) => Object.fromEntries(Object.entries(doc.fields || {}).map(([k, v]) =>
     [k, v.integerValue !== undefined ? Number(v.integerValue)
       : v.arrayValue ? (v.arrayValue.values || []).map((x) => x.stringValue) : v.stringValue]));
@@ -65,6 +66,21 @@ const Nube = (() => {
       body: cuerpo && JSON.stringify(aCampos(cuerpo))
     });
     return metodo === 'GET' ? deCampos(r) : r;
+  }
+
+  // El código que se le pasa a la otra persona: queda publicado para que ella pueda conectarse.
+  async function publicarCodigo() {
+    if (n.codigo?.length === 6 && n.invitado === n.codigo) return;
+    if (n.codigo?.length !== 6) n.codigo = alAzar(6);
+    try {
+      await doc(`invitaciones/${n.codigo}`, 'PATCH', { uid: n.uid });
+    } catch (e) {
+      if (e.status !== 403) throw e;
+      n.codigo = alAzar(6); // ese ya era de otro teléfono
+      await doc(`invitaciones/${n.codigo}`, 'PATCH', { uid: n.uid });
+    }
+    n.invitado = n.codigo;
+    guardar();
   }
 
   async function ciclo() {
@@ -103,6 +119,7 @@ const Nube = (() => {
       } else {
         n.estado = 'solicitado';
         n.otro = null;
+        await publicarCodigo();
       }
       error = false;
     } catch (e) {
@@ -203,13 +220,30 @@ const Nube = (() => {
       espera = setTimeout(() => enFila(ciclo), ms);
     },
 
-    // El usuario aceptó compartir: envía la solicitud.
+    // Conecta con el teléfono dueño de ese código. Devuelve 'ok', 'noexiste', 'propio', 'llena' o 'error'.
+    async conectar(escrito) {
+      const codigo = limpiar(escrito);
+      if (codigo.length !== 6) return 'noexiste';
+      let dueno;
+      try {
+        await token();
+        dueno = (await doc(`invitaciones/${codigo}`)).uid;
+      } catch (e) { return e.status === 404 ? 'noexiste' : 'error'; }
+      if (dueno === n.uid) return 'propio';
+      try {
+        await doc('pareja/miembros', 'PATCH', { uids: [dueno, n.uid], codigo });
+      } catch (e) { return e.status === 403 ? 'llena' : 'error'; }
+      await enFila(ciclo);
+      return 'ok';
+    },
+
+    // El usuario aceptó compartir: publica su código.
     aceptar(nombre) {
       return enFila(async () => {
         n.nombre = nombre.trim().slice(0, 24);
-        n.codigo = n.codigo || alAzar(4);
         try {
           await token();
+          await publicarCodigo();
           await doc(`solicitudes/${n.uid}`, 'PATCH', { nombre: n.nombre, codigo: n.codigo });
           n.estado = 'solicitado';
           error = false;

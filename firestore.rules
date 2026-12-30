@@ -2,7 +2,7 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Solo los dos teléfonos aprobados a mano en la consola.
+    // Solo los dos teléfonos de la racha.
     function miembro() {
       return request.auth != null
         && exists(/databases/$(database)/documents/pareja/miembros)
@@ -15,10 +15,32 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Ningún teléfono puede agregarse a sí mismo.
+    function completa() {
+      return exists(/databases/$(database)/documents/pareja/miembros)
+        && get(/databases/$(database)/documents/pareja/miembros).data.get('uids', []).size() >= 2;
+    }
+
+    // La racha es de dos. Se arma una sola vez, escribiendo el código del otro teléfono;
+    // cuando ya hay dos, nadie más puede entrar (cambiarlo solo se puede desde la consola).
     match /pareja/miembros {
       allow get: if miembro();
-      allow write: if false;
+      allow create, update: if request.auth != null && !completa()
+        && request.resource.data.keys().hasOnly(['uids', 'codigo'])
+        && request.resource.data.uids is list && request.resource.data.uids.size() == 2
+        && request.resource.data.uids[1] == request.auth.uid
+        && request.resource.data.uids[0] != request.auth.uid
+        && request.resource.data.codigo is string && request.resource.data.codigo.size() == 6
+        && request.resource.data.uids[0] == get(/databases/$(database)/documents/invitaciones/$(request.resource.data.codigo)).data.uid;
+    }
+
+    // Código de cada teléfono: se consulta sabiendo el código; no se pueden listar.
+    match /invitaciones/{codigo} {
+      allow get: if request.auth != null;
+      allow create, update: if request.auth != null && codigo.size() == 6
+        && (resource == null || resource.data.uid == request.auth.uid)
+        && request.resource.data.keys().hasOnly(['uid'])
+        && request.resource.data.uid == request.auth.uid;
+      allow delete: if request.auth != null && resource.data.uid == request.auth.uid;
     }
 
     // Pedir entrar: cada teléfono solo ve y escribe su propia solicitud.
@@ -27,7 +49,7 @@ service cloud.firestore {
       allow create, update: if request.auth != null && request.auth.uid == uid
         && request.resource.data.keys().hasOnly(['nombre', 'codigo'])
         && request.resource.data.nombre is string && request.resource.data.nombre.size() <= 24
-        && request.resource.data.codigo is string && request.resource.data.codigo.size() == 4;
+        && request.resource.data.codigo is string && request.resource.data.codigo.size() >= 4 && request.resource.data.codigo.size() <= 6;
     }
 
     // Copia de seguridad. El nombre del documento es el código que elige cada uno (puede ser corto):

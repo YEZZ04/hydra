@@ -648,7 +648,7 @@ function nubeTarjeta() {
   const boton = (accion, texto) => `<button type="button" class="nube-boton" data-action="${accion}">${texto}</button>`;
   if (e === 'no') return fila('Racha compartida', 'Ahora no estás compartiendo', boton('nubeAbrir', 'Conectar'));
   if (e === 'solicitado') {
-    return fila(`Tu código: ${escapar(Nube.codigo)}`, Nube.error ? 'Sin conexión, reintenta solo' : 'Esperando que aprueben este teléfono', boton('nubeDejar', confirmarDejar ? '¿Seguro?' : 'Cancelar'));
+    return fila(`Tu código: ${escapar(Nube.codigo)}`, Nube.error ? 'Sin conexión, reintenta solo' : 'Pasáselo a tu compañero o escribí el suyo en Racha', boton('rachaUnirme', 'Conectar'));
   }
   if (e !== 'unido') return '';
   const salir = boton('nubeDejar', confirmarDejar ? '¿Seguro?' : 'Dejar');
@@ -712,13 +712,19 @@ function rachaJuntos(otros) {
 function rachaContenido() {
   const e = Nube.estado;
   const tarjeta = (titulo, texto, extra = '') => `<div class="glass card racha-aviso"><b>${titulo}</b><p>${texto}</p>${extra}</div>`;
-  if (e === 'solicitado') return tarjeta(`Tu código: ${escapar(Nube.codigo)}`, 'Pasale este código a quien administra Hydra. Cuando apruebe tu teléfono, se arma la racha.');
+  if (e === 'solicitado') {
+    return tarjeta(`Tu código: ${escapar(Nube.codigo)}`, 'Pasáselo a la otra persona, o escribí acá el suyo. Con que uno de los dos lo haga, quedan conectados.',
+      `<input class="nube-nombre nube-codigo" data-invitacion maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="SU CÓDIGO" aria-label="Código de la otra persona">
+      <p class="nube-aviso" data-inv-aviso></p>
+      <button type="button" class="primary" data-action="conectarCodigo">Conectar</button>
+      <button type="button" class="nube-boton" data-action="nubeDejar">${confirmarDejar ? '¿Seguro?' : 'Cancelar'}</button>`);
+  }
   if (e !== 'unido') {
-    return tarjeta('Todavía no tenés racha compartida', 'Cómo se arma: cada uno escribe su nombre y toca «Aceptar», le sale un código de 4 letras, y quien administra Hydra aprueba los dos códigos.',
+    return tarjeta('Todavía no tenés racha compartida', 'Cómo se arma: cada uno escribe su nombre y toca «Aceptar», y le sale un código. Uno escribe el código del otro y quedan conectados.',
       `<button type="button" class="primary" data-action="rachaUnirme">Unirme</button>`);
   }
   const o = Nube.otro;
-  if (!o) return tarjeta('Falta tu compañero', 'Cuando la otra persona abra Hydra ya aprobada, aparece acá.');
+  if (!o) return tarjeta('Falta tu compañero', 'Cuando la otra persona abra Hydra, aparece acá.');
   const nombre = escapar(o.nombre || 'Tu compañero');
   const suyos = (o.logrados || '').split(',').filter(Boolean);
   const n = rachaJuntos(suyos);
@@ -808,7 +814,7 @@ const POLITICA = [
   ['Es voluntario', 'Podés tocar «Ahora no» y usar Hydra igual: en ese caso tus datos quedan solo en tu teléfono.'],
   ['Qué ve la otra persona', 'Si aceptás, la persona con la que compartís la racha ve tu nombre, el agua que tomaste hoy, tu meta, tu racha, los días en que tomaste al menos la mitad de tu meta y los pellizcos que le mandes, con su mensaje. Para avisarle también ve un identificador técnico de tu teléfono para notificaciones.'],
   ['Copia de seguridad', 'También se guardan tu peso, altura, edad y género, tu historial de agua y tus horarios de avisos, para recuperarlos con tu código. La otra persona no los ve en la app.'],
-  ['Quién administra los datos', 'La persona que administra Hydra aprueba cada teléfono y puede ver todo lo guardado, incluida la copia de seguridad.'],
+  ['Quién administra los datos', 'La racha se arma con un código y es solo de dos teléfonos. La persona que administra Hydra puede ver todo lo guardado, incluida la copia de seguridad, y cambiar qué teléfonos participan.'],
   ['Dónde se guardan', 'En un proyecto privado de la aplicación en Google Firebase, en servidores de Estados Unidos. Los pellizcos se entregan con el servicio de notificaciones de Google, a través de un envío alojado en la cuenta de quien administra Hydra. Google puede registrar datos técnicos, como la dirección IP. No se recoge tu ubicación.'],
   ['Tu código de recuperación', 'Quien tenga tu código y un teléfono aprobado puede recuperar tu copia. No lo compartas.'],
   ['Cómo dejar de compartir', 'Tocá «Dejar» en la pantalla Hoy: se borra el agua compartida y no se envía nada más. La copia de seguridad se conserva hasta que pidas borrarla.'],
@@ -873,7 +879,7 @@ function abrirRecuperar() {
     hojaRecuperar('Recuperar mis datos', `<p>Escribí tu código de recuperación.</p>${campoCodigo}
       <button type="button" class="primary" data-action="recuperarYa">Recuperar</button>`, extra);
   } else if (e === 'solicitado') {
-    hojaRecuperar(`Tu código: ${escapar(Nube.codigo)}`, '<p>Falta que aprueben este teléfono. Cuando esté, vas a poder escribir tu código de recuperación.</p>', extra);
+    hojaRecuperar(`Tu código: ${escapar(Nube.codigo)}`, '<p>Primero conectá este teléfono desde Racha. Si es un teléfono nuevo y la racha ya estaba armada, pedile a quien administra Hydra que lo apruebe.</p>', extra);
   } else {
     hojaRecuperar('Recuperar mis datos', `<p>Primero hay que aprobar este teléfono. Escribí tu nombre.</p>
       <input class="nube-nombre" data-nombre maxlength="24" placeholder="Tu nombre" aria-label="Tu nombre" value="${escapar(Nube.nombre)}">
@@ -1139,8 +1145,24 @@ const actions = {
     return false;
   },
   nubeAbrir: () => { Nube.volverAPreguntar(); return false; },
-  // La hoja para unirse se muestra en Hoy.
-  rachaUnirme: () => { if (Nube.estado === 'no') Nube.volverAPreguntar(); location.hash = '#/hoy'; return false; },
+  // La hoja para unirse se muestra en Hoy; el código se escribe en Racha.
+  rachaUnirme: () => {
+    if (Nube.estado === 'solicitado') { location.hash = '#/racha'; return false; }
+    if (Nube.estado === 'no') Nube.volverAPreguntar();
+    location.hash = '#/hoy';
+    return false;
+  },
+  conectarCodigo: (v, b) => {
+    const aviso = q('[data-inv-aviso]');
+    b.disabled = true;
+    aviso.textContent = 'Conectando…';
+    Nube.conectar(q('[data-invitacion]').value).then((r) => {
+      if (r === 'ok') { flotar(b, 'corazon', 16); return; }
+      b.disabled = false;
+      aviso.textContent = { noexiste: 'Ese código no existe. Revisalo.', propio: 'Ese es tu código: escribí el de la otra persona.', llena: 'La racha ya está completa.' }[r] || 'No se pudo conectar. Revisá internet.';
+    });
+    return false;
+  },
   pellizcar: () => { abrirPellizco(); return false; },
   pellizcoNo: () => { cerrarHoja(q('.mensaje')); return false; },
   frasePellizco: (v) => { q('[data-mensaje]').value = v; return false; },
