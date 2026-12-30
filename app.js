@@ -816,6 +816,7 @@ const POLITICA = [
 ];
 
 function abrirPolitica() {
+  document.activeElement?.blur();
   app.insertAdjacentHTML('beforeend', `<div class="nube-hoja politica" role="dialog" aria-modal="true" aria-labelledby="pol-titulo">
     <div class="glass card nube-caja">
       <h2 id="pol-titulo">Políticas de uso</h2>
@@ -824,10 +825,28 @@ function abrirPolitica() {
     </div></div>`);
 }
 
+// Mientras se escribe, la hoja se desliza arriba (el teclado tapa la parte de abajo).
+// Solo cuenta el campo de texto: tocar un botón no la mueve.
+function acomodarHoja() {
+  const campo = document.activeElement?.matches('.nube-hoja input') ? document.activeElement : null;
+  document.querySelectorAll('.nube-hoja .nube-caja').forEach((caja) => {
+    const arriba = campo && caja.contains(campo) ? caja.offsetTop - parseFloat(getComputedStyle(caja.parentElement).paddingTop) : 0;
+    caja.style.translate = arriba > 0 ? `0 ${-arriba}px` : '';
+  });
+}
+document.addEventListener('focusin', acomodarHoja);
+document.addEventListener('focusout', () => setTimeout(acomodarHoja));
+window.addEventListener('resize', acomodarHoja);
+// Tocar un botón con el teclado abierto no le quita el foco al campo: así la hoja no se escapa del dedo.
+document.addEventListener('pointerdown', (e) => {
+  if (e.target.closest('.nube-hoja button') && document.activeElement?.matches('.nube-hoja input')) e.preventDefault();
+});
+
 // La hoja sale deslizándose antes de quitarse.
 function cerrarHoja(el) {
   if (!el) return;
-  if (el.matches(':focus-within')) el.classList.add('arriba');
+  if (el.querySelector('.nube-caja')?.style.translate) el.classList.add('arriba');
+  if (el.contains(document.activeElement)) document.activeElement.blur();
   el.classList.remove('nube-hoja', 'recuperar');
   el.classList.add('nube-sale');
   setTimeout(() => el.remove(), 260);
