@@ -45,6 +45,22 @@ const native = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
 const LN = native ? Cap.Plugins.LocalNotifications : null; // permisos y canales
 const HA = native ? Cap.Plugins.HydraAvisos : null; // avisos con botones (código Java propio)
 let nativePerm = 'prompt'; // 'granted' | 'denied' | 'prompt'
+let tokenPedido = false;
+
+// Con la racha compartida, pide permiso y registra este teléfono para recibir pellizcos al instante.
+async function prepararPush() {
+  if (!HA?.tokenPush || tokenPedido || Nube.estado !== 'unido') return;
+  tokenPedido = true;
+  try {
+    let permiso = (await LN.checkPermissions()).display;
+    if (permiso !== 'granted') permiso = (await LN.requestPermissions()).display;
+    nativePerm = permiso;
+    Nube.ponerPush((await HA.tokenPush()).token);
+  } catch (e) {
+    console.warn('Sin avisos al instante', e);
+    tokenPedido = false;
+  }
+}
 
 /* ---------- Cálculos ---------- */
 
@@ -192,6 +208,7 @@ const svg = (size, body, { width = 2, stroke = 'currentColor' } = {}) =>
   `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${stroke}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 
 const PATHS = {
+  duo: '<circle cx="9" cy="9" r="3.5"/><circle cx="17" cy="10" r="2.5"/><path d="M3 20a6 6 0 0 1 12 0M15.5 15.2A5 5 0 0 1 21 20"/>',
   drop: '<path d="M12 3c-3 4-6 7-6 11a6 6 0 0 0 12 0c0-4-3-7-6-11z"/>',
   bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
   medal: '<circle cx="12" cy="9" r="6"/><path d="M8.5 14L7 22l5-3 5 3-1.5-8"/>',
@@ -223,42 +240,105 @@ const rankArt = (r, size) => `<svg aria-hidden="true" width="${size}" height="${
 
 /* ---------- Fondos ---------- */
 
-function scales() {
-  let out = '';
-  for (let r = 0; r < 48; r++) {
-    for (let x = -40 + (r % 2 ? 40 : 0); x <= 440; x += 80) {
-      const y = r * 20;
-      out += [[40, '#3f86a3', 3.5], [31, '#b9e2f2', 3.5], [22, '#3f86a3', 3.5], [13, '#b9e2f2', 3.5], [5, '#3f86a3', 3]]
-        .map(([rad, fill, w]) => `<circle cx="${x}" cy="${y}" r="${rad}" fill="${fill}" stroke="#06111d" stroke-width="${w}"/>`)
-        .join('');
+// Ballenita pintada como a crayón, mirando a la izquierda, en un lienzo de 210 × 100.
+const BALLENA = '<path d="M0 46 C 8 18 56 6 106 18 C 132 24 150 40 170 38 C 180 36 184 26 180 12 C 191 21 198 21 208 8 C 211 26 202 40 190 45 C 172 62 134 76 86 75 C 44 74 8 66 0 46 Z"/>'
+  + '<path d="M5 52 C 26 68 66 74 120 64 C 98 76 46 80 5 52 Z" fill="#f4faff" stroke="none"/>'
+  + '<path d="M16 62 C 40 72 72 72 100 68 M30 69 C 48 75 68 75 84 73" fill="none" stroke="#4f86c9" stroke-width="2" stroke-linecap="round"/>'
+  + '<path d="M58 62 C 60 82 74 98 98 100 C 90 88 86 76 92 64 Z" fill="#6fa3e0"/>'
+  + '<path d="M28 26 C 50 16 84 16 112 24 M122 34 C 138 42 152 46 166 45" fill="none" stroke="#7fb0e8" stroke-width="3.5" stroke-linecap="round" opacity=".7"/>'
+  + '<circle cx="28" cy="42" r="3.4" fill="#06223a" stroke="none"/>';
+const ballena = (x, y, escala, { color = '#2a63ad', borde = '#d8ecff', op = 1, giro = 0, chorro = false, clase = 'nada', derecha = false } = {}) =>
+  `<g transform="translate(${x} ${y}) rotate(${giro}) scale(${derecha ? -escala : escala} ${escala})" opacity="${op}"><g class="${clase}" fill="${color}" stroke="${borde}" stroke-width="2.4" stroke-linejoin="round">${BALLENA}${
+    chorro ? '<path d="M36 10 C 34 -4 24 -10 16 -6 M36 10 C 38 -6 48 -12 56 -7" fill="none" stroke="#f4faff" stroke-linecap="round"/>' : ''}</g></g>`;
+
+// Dibujitos blancos hechos a mano: espiral, corazón, destello y burbujas.
+const GARABATOS = {
+  espiral: 'M0 0 c 3 -1 4 3 1 4 c -4 2 -8 -2 -6 -6 c 2 -6 11 -6 13 0 c 2 7 -5 12 -11 10',
+  corazon: 'M0 4 C -10 -4 -6 -12 0 -6 C 6 -12 10 -4 0 4 Z',
+  destello: 'M0 -9 Q 1 -1 8 0 Q 1 1 0 9 Q -1 1 -8 0 Q -1 -1 0 -9 Z',
+  cruz: 'M-4 0 H 4 M0 -4 V 4',
+  burbujas: 'M-6 0 a 4 4 0 1 0 8 0 a 4 4 0 1 0 -8 0 M5 4 a 2.5 2.5 0 1 0 5 0 a 2.5 2.5 0 1 0 -5 0'
+};
+const garabatos = (lista) => lista.map(([tipo, x, y, s = 1]) =>
+  `<path d="${GARABATOS[tipo]}" transform="translate(${x} ${y}) scale(${s})" fill="${tipo === 'destello' ? '#fff' : 'none'}" stroke="#fff" stroke-opacity=".85" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>`).join('');
+
+// Tiburón ballena visto desde arriba: cuerpo moteado y contorno dibujado alrededor.
+const CUERPO = 'M50 6 C 78 6 88 24 86 48 C 85 62 82 72 82 82 C 94 90 106 104 110 120 C 96 114 84 108 76 104 C 70 136 66 168 74 194 C 80 210 92 222 108 230 C 92 232 80 230 72 226 C 74 238 72 250 64 262 C 62 246 58 236 54 228 C 40 206 32 174 30 142 C 29 128 27 116 25 104 C 16 112 4 118 -10 120 C -6 104 6 90 18 82 C 18 70 14 60 14 46 C 14 22 24 6 50 6 Z';
+// [alto, borde izquierdo, borde derecho] por donde se reparten las motas.
+const ANCHOS = [[14, 26, 74], [30, 18, 82], [46, 16, 83], [62, 19, 82], [78, 22, 80], [94, 27, 79], [110, 30, 74], [130, 33, 70], [150, 35, 67], [170, 39, 67], [190, 45, 70], [210, 54, 72]];
+function tiburon(x, y, giro, escala) {
+  let motas = '';
+  ANCHOS.forEach(([py, a, b], fila) => {
+    for (let px = a + (fila % 2 ? 6 : 2), n = 0; px < b - 1; px += 8.5, n++) {
+      motas += `<circle cx="${px}" cy="${py + (n % 2 ? 4 : -2)}" r="${py < 60 ? 1.3 : 1.8}"/>`;
     }
-  }
-  return `<svg class="backdrop cover-art" aria-hidden="true" viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice">${out}</svg>`;
+  });
+  return `<g transform="translate(${x} ${y}) rotate(${giro}) scale(${escala}) translate(-50 -134)"><g class="nada-lento">
+    <path d="${CUERPO}" transform="translate(12 16)" fill="#06394a" fill-opacity=".35"/>
+    <path d="${CUERPO}" transform="translate(50 134) scale(1.11 1.06) translate(-50 -134)" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="1.2" stroke-dasharray="26 6 5 6" stroke-linecap="round"/>
+    <path d="${CUERPO}" fill="#0c2f4a"/>
+    <path d="M50 24 C 48 80 50 160 62 224" fill="none" stroke="#9fd8e8" stroke-opacity=".3" stroke-width="1.2"/>
+    <g fill="#e8fbff" fill-opacity=".85">${motas}</g>
+  </g></g>`;
 }
 
-function waves() {
-  let out = '<path d="M-10 690 C 60 650 120 610 200 604 C 268 600 318 630 312 668 C 308 694 276 700 266 682 C 258 668 272 656 284 664" fill="none" stroke="#7dd3fc" stroke-opacity=".22" stroke-width="1.4" stroke-linecap="round"/>'
-    + '<path d="M-10 712 C 70 676 130 640 200 636 C 240 634 270 646 282 664" fill="none" stroke="#7dd3fc" stroke-opacity=".14" stroke-width="1.2" stroke-linecap="round"/>';
-  for (let r = 0; r < 11; r++) {
-    const y = 712 + r * 14;
-    const o = (0.26 - r * 0.012).toFixed(3);
-    for (let x = -26 + (r % 2 ? 26 : 0); x <= 420; x += 52) {
-      out += [26, 19, 12, 5].map((rad, i) =>
-        `<circle cx="${x}" cy="${y}" r="${rad}" fill="${i ? 'none' : '#050c16'}" stroke="#7dd3fc" stroke-opacity="${o}"/>`).join('');
-    }
+// Red de reflejos: celdas irregulares que se repiten sin costura (rejilla movida al azar fijo).
+const REFLEJOS = (() => {
+  const N = 4, L = 40;
+  const azar = (i, j, s) => { const v = Math.sin((((i % N) + N) % N) * 127.1 + (((j % N) + N) % N) * 311.7 + s * 74.7) * 43758.5453; return v - Math.floor(v) - .5; };
+  const punto = (i, j) => [i * L + azar(i, j, 1) * L * .75, j * L + azar(i, j, 2) * L * .75];
+  const tramo = (a, b, curva) => `M${a[0].toFixed(1)} ${a[1].toFixed(1)}Q${((a[0] + b[0]) / 2 + curva * (b[1] - a[1])).toFixed(1)} ${((a[1] + b[1]) / 2 - curva * (b[0] - a[0])).toFixed(1)} ${b[0].toFixed(1)} ${b[1].toFixed(1)}`;
+  let d = '';
+  for (let i = -1; i <= N; i++) for (let j = -1; j <= N; j++) {
+    d += tramo(punto(i, j), punto(i + 1, j), azar(i, j, 3) * .7) + tramo(punto(i, j), punto(i, j + 1), azar(i, j, 4) * .7);
   }
-  return `<svg class="backdrop" aria-hidden="true" viewBox="0 0 390 844" preserveAspectRatio="xMidYMax slice">${out}</svg>`;
+  return d;
+})();
+
+// Agua turquesa con los reflejos de luz del fondo.
+const agua = (arriba, medio, abajo, reflejo, id) => `<defs>
+    <linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${arriba}"/><stop offset=".55" stop-color="${medio}"/><stop offset="1" stop-color="${abajo}"/></linearGradient>
+    <pattern id="${id}-luz" width="160" height="160" patternUnits="userSpaceOnUse">
+      <path d="${REFLEJOS}" fill="none" stroke="#e6fffb" stroke-width="4.5" stroke-opacity=".3" stroke-linecap="round"/>
+      <path d="${REFLEJOS}" fill="none" stroke="#f4fffd" stroke-width="1.3" stroke-linecap="round"/>
+    </pattern></defs>
+  <rect width="390" height="844" fill="url(#${id})"/><rect class="reflejos" x="-60" y="-60" width="510" height="964" fill="url(#${id}-luz)" opacity="${reflejo}"/>`;
+
+// Portada: dos tiburones ballena dando vueltas en agua clara.
+function oceano() {
+  return `<svg class="backdrop cover-art" aria-hidden="true" viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice">
+    ${agua('#3fb3bd', '#1d8093', '#052a3a', .3, 'mar-portada')}
+    <g class="ronda">
+    ${tiburon(118, 222, 38, .98)}
+    ${tiburon(280, 372, 218, .98)}
+    </g>
+    ${garabatos([['corazon', 214, 190, 1.3], ['espiral', 66, 318], ['espiral', 340, 262, .9], ['destello', 258, 236], ['cruz', 244, 218], ['cruz', 274, 254], ['destello', 140, 374, .8], ['corazon', 138, 450], ['burbujas', 320, 500], ['espiral', 190, 290, .8], ['destello', 196, 124, .7], ['corazon', 196, 300, 2], ['corazon', 56, 130, 1.2], ['corazon', 336, 190, 1], ['corazon', 232, 470, 1.3], ['corazon', 40, 420, .9]])}
+  </svg>`;
 }
 
+// Fondo de las pantallas: el mismo mar, más hondo para que se lea bien, con ballenitas.
+function mar() {
+  return `<svg class="backdrop" aria-hidden="true" viewBox="0 0 390 844" preserveAspectRatio="xMidYMax slice">
+    ${agua('#12586b', '#0b4154', '#06293a', .13, 'mar-fondo')}
+    <g class="ronda ronda-fondo">
+    ${tiburon(268, 676, 62, .46)}
+    ${tiburon(132, 752, 242, .46)}
+    </g>
+    ${ballena(20, 652, .2, { op: .75, giro: -8 })}
+    ${ballena(318, 776, .2, { op: .8, derecha: true })}
+    ${garabatos([['corazon', 200, 712, 1.6], ['corazon', 74, 700], ['corazon', 344, 640, .9], ['destello', 362, 704, .7], ['cruz', 90, 682], ['espiral', 214, 650, .7]])}
+  </svg>`;
+}
 const glow = (style, color, alpha, stop = 62) =>
   `<div class="glow" aria-hidden="true" style="${style};background:radial-gradient(circle,rgba(${color},${alpha}),rgba(${color},0) ${stop}%)"></div>`;
 
 /* ---------- Componentes ---------- */
 
 // La barra vive fuera de las pantallas: así la píldora se desliza entre secciones.
-const TAB_ROUTES = ['hoy', 'logros', 'avisos', 'meta'];
+const TAB_ROUTES = ['hoy', 'racha', 'logros', 'avisos', 'meta'];
+const PASO_TAB = 70; // ancho de cada pestaña más el espacio, como en styles.css
 const tabs = () => `<nav class="tabs glass hidden" aria-label="Secciones"><span class="tab-pill" aria-hidden="true"></span>${[
-  ['hoy', 'drop', 'Hoy'], ['logros', 'medal', 'Logros'], ['avisos', 'bell', 'Avisos'], ['meta', 'user', 'Perfil']
+  ['hoy', 'drop', 'Hoy'], ['racha', 'duo', 'Racha'], ['logros', 'medal', 'Logros'], ['avisos', 'bell', 'Avisos'], ['meta', 'user', 'Perfil']
 ].map(([route, icon, label]) =>
   `<a class="tab" href="#/${route}" data-tab="${route}">${svg(22, PATHS[icon])}${label}</a>`).join('')}</nav>`;
 
@@ -271,9 +351,9 @@ const segmented = (action, options, value, extra = '') => `<div class="segmented
 
 const screens = {
   portada: () => `<div class="screen">
-    ${scales()}<div class="cover-shade" aria-hidden="true"></div>
+    ${oceano()}<div class="cover-shade" aria-hidden="true"></div>
     <div class="cover-top">
-      <div class="cover-mark glass" role="img" aria-label="Agua">水</div>
+      <div class="cover-mark glass" role="img" aria-label="Ballena"><svg width="38" height="20" viewBox="-4 0 218 104" fill="#2a63ad" stroke="#d8ecff" stroke-width="4">${BALLENA}</svg></div>
       <div class="cover-pill glass">${svg(14, PATHS.check, { width: 2.2, stroke: '#7dd3fc' })}Funciona sin internet</div>
     </div>
     <div class="cover-card glass card-lg">
@@ -296,7 +376,7 @@ const screens = {
     return `<div class="screen">
     ${glow('width:420px;height:420px;right:-170px;top:260px', '56,189,248', .28, 65)}
     ${glow('width:360px;height:360px;left:-160px;top:-80px', '14,165,233', .22, 65)}
-    ${waves()}
+    ${mar()}
     <div class="content${state.ready ? ' with-nav' : ''}" style="gap:12px">
       <div style="display:flex;align-items:center;gap:12px;margin-bottom:4px">${backLink(state.ready ? 'hoy' : '')}<h1>Tu meta diaria</h1></div>
       <div class="glass card">
@@ -336,6 +416,7 @@ const screens = {
       ${propia ? '' : '<p class="disclaimer">Es una estimación orientativa. Si tenés una condición médica, consultá a tu médico.</p>'}
       ${Nube.recuperacion ? `<div class="glass card nube"><div class="nube-texto"><small>Tu código de recuperación · anotalo</small><b class="nube-clave">${escapar(Nube.recuperacion)}</b></div><button type="button" class="nube-boton" data-action="codigoAbrir">Cambiar</button></div>` : ''}
       <button type="button" class="nube-boton" data-action="recuperarAbrir">Recuperar datos con un código</button>
+      <button type="button" class="nube-boton" data-action="politicaAbrir">Políticas de uso</button>
     </div>
   </div>`;
   },
@@ -354,7 +435,7 @@ const screens = {
     const add = (ml, icon, name) => `<button type="button" class="glass add" data-action="sumar" data-value="${ml}">
       ${svg(21, PATHS[icon], { width: 1.8, stroke: '#7dd3fc' })}<b>${ml} ml</b><small>${name}</small></button>`;
     return `<div class="screen">
-    ${glow('width:480px;height:480px;left:-45px;top:40px', '56,189,248', .30)}${waves()}
+    ${glow('width:480px;height:480px;left:-45px;top:40px', '56,189,248', .30)}${mar()}
     <div class="content with-nav">
       <div class="today-head">
         <div style="display:flex;flex-direction:column;gap:4px"><span class="today-date">${date[0].toUpperCase() + date.slice(1)}</span><h1>Hoy</h1></div>
@@ -368,8 +449,9 @@ const screens = {
           <svg aria-hidden="true" width="200" height="200" viewBox="0 0 200 200">
             <circle cx="100" cy="100" r="86" fill="none" stroke="rgba(125,211,252,.14)" stroke-width="14"/>
             <circle class="ring-arc" data-ring cx="100" cy="100" r="86" fill="none" stroke="#7dd3fc" stroke-width="14" stroke-linecap="round" style="stroke-dasharray:${arc.toFixed(1)} ${CIRC};opacity:${arc > 0 ? 1 : 0}" transform="rotate(-90 100 100)"/>
-            <path class="wave wave-a" d="M44 128 c 10 -7 20 -7 30 0 s 20 7 30 0 s 20 -7 30 0 s 14 6 22 2" fill="none" stroke="#bae6fd" stroke-opacity=".35" stroke-width="1.4" stroke-linecap="round"/>
-            <path class="wave wave-b" d="M52 142 c 9 -6 18 -6 27 0 s 18 6 27 0 s 18 -6 27 0 s 10 5 16 2" fill="none" stroke="#bae6fd" stroke-opacity=".2" stroke-width="1.2" stroke-linecap="round"/>
+            <path d="M100 172 C 66 152 74 126 100 142 C 126 126 134 152 100 172 Z" fill="none" stroke="#a9d4ff" stroke-width="5" stroke-linecap="round" stroke-dasharray="40 3" opacity=".55"/>${ballena(74, 139, .24, {})}
+            ${garabatos([['destello', 142, 130, .6], ['cruz', 56, 146]])}
+            <path class="wave wave-b" d="M52 158 c 9 -6 18 -6 27 0 s 18 6 27 0 s 18 -6 27 0 s 10 5 16 2" fill="none" stroke="#bae6fd" stroke-opacity=".25" stroke-width="1.2" stroke-linecap="round"/>
           </svg>
           <div class="ring-center" aria-live="polite"><span class="ring-ml" data-ml>${fmt(shown)}</span><span class="ring-goal" data-goal>de ${fmt(t.goal)} ml</span></div>
         </div>
@@ -399,13 +481,13 @@ const screens = {
       <button type="button" class="switch" role="switch" aria-checked="${a[key]}" aria-label="${label}" data-action="alternar" data-value="${key}"><span class="knob"></span></button></div>`;
     const permiso = native ? nativePerm !== 'granted' : 'Notification' in window && Notification.permission === 'default';
     return `<div class="screen">
-    ${glow('width:440px;height:440px;left:-40px;top:-120px', '56,189,248', .32)}${waves()}
+    ${glow('width:440px;height:440px;left:-40px;top:-120px', '56,189,248', .32)}${mar()}
     <div class="content with-nav">
       <div style="display:flex;align-items:center;gap:14px">${backLink('hoy')}<h1>Avisos</h1></div>
       <div class="section">
         <span class="label inset">Así se ve el aviso · toca para probarlo</span>
         <button type="button" class="glass card preview" data-action="probar" aria-label="Probar el aviso: sonido y notificación">
-          <span class="preview-icon"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="#7dd3fc" stroke-width="1.4" stroke-linecap="round"><path d="M2 16 C 6 8 14 6 18 10 C 21 13 18 17 15 15 C 13 14 14 11 16 12"/><path d="M2 21 c 4 -3 8 -3 12 0 s 8 3 10 0"/></svg></span>
+          <span class="preview-icon"><svg aria-hidden="true" width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="#7dd3fc" stroke-width="1.4" stroke-linecap="round"><g transform="translate(1 6) scale(.115)" stroke-width="12">${BALLENA}</g></svg></span>
           <span style="display:flex;flex-direction:column;gap:3px;flex:1">
             <span style="display:flex;justify-content:space-between;font-size:12px;color:var(--dim)"><span style="font-weight:600;letter-spacing:1px">HYDRA</span><span>ahora</span></span>
             <span style="font-size:15px;font-weight:600;color:var(--title)">${frase()}</span>
@@ -434,8 +516,15 @@ const screens = {
   </div>`;
   },
 
-  calendario: () => {
-    const hoy = new Date();
+  racha: () => `<div class="screen">
+    ${glow('width:440px;height:440px;left:-60px;top:-100px', '56,189,248', .3)}${mar()}
+    <div class="content with-nav" style="gap:12px">
+      <h1>Racha de dos</h1>
+      <div data-racha style="display:flex;flex-direction:column;gap:12px">${rachaContenido()}</div>
+    </div>
+  </div>`,
+
+  calendario: () => {    const hoy = new Date();
     const hoyKey = dayKey(hoy);
     const inicio = Object.keys(state.days).sort()[0] || hoyKey;
     const primero = new Date(hoy.getFullYear(), hoy.getMonth() + calMes, 1);
@@ -466,7 +555,7 @@ const screens = {
     const mes = new Intl.DateTimeFormat('es', { month: 'long', year: 'numeric' }).format(primero);
     const flecha = (v, icono, label, activa) => `<button type="button" class="step" data-action="mes" data-value="${v}" aria-label="${label}"${activa ? '' : ' disabled'}>${svg(18, icono, { width: 2.2 })}</button>`;
     return `<div class="screen">
-    ${glow('width:440px;height:440px;left:-120px;top:-80px', '56,189,248', .26)}${waves()}
+    ${glow('width:440px;height:440px;left:-120px;top:-80px', '56,189,248', .26)}${mar()}
     <div class="content">
       <div style="display:flex;align-items:center;gap:14px">${backLink('hoy')}<h1>Calendario</h1></div>
       <div class="glass card cal-summary">
@@ -557,14 +646,14 @@ function nubeTarjeta() {
   const e = Nube.estado;
   const fila = (titulo, detalle, extra = '') => `<div class="glass card nube"><div class="nube-texto"><b>${titulo}</b><small>${detalle}</small></div>${extra}</div>`;
   const boton = (accion, texto) => `<button type="button" class="nube-boton" data-action="${accion}">${texto}</button>`;
-  if (e === 'no') return fila('Compartir con tu pareja', 'Ahora no estás compartiendo', boton('nubeAbrir', 'Conectar'));
+  if (e === 'no') return fila('Racha compartida', 'Ahora no estás compartiendo', boton('nubeAbrir', 'Conectar'));
   if (e === 'solicitado') {
     return fila(`Tu código: ${escapar(Nube.codigo)}`, Nube.error ? 'Sin conexión, reintenta solo' : 'Esperando que aprueben este teléfono', boton('nubeDejar', confirmarDejar ? '¿Seguro?' : 'Cancelar'));
   }
   if (e !== 'unido') return '';
   const salir = boton('nubeDejar', confirmarDejar ? '¿Seguro?' : 'Dejar');
   const o = Nube.otro;
-  if (!o) return fila('Conectado', Nube.error ? 'Sin conexión, reintenta solo' : 'Todavía no hay datos de tu pareja', salir);
+  if (!o) return fila('Conectado', Nube.error ? 'Sin conexión, reintenta solo' : 'Todavía no hay datos de tu compañero de racha', salir);
   const hoy = o.dia === dayKey(new Date());
   const ml = hoy ? o.ml : 0;
   const pct = o.meta ? Math.round((ml / o.meta) * 100) : 0;
@@ -574,22 +663,24 @@ function nubeTarjeta() {
 
 // Pregunta una sola vez, cuando la meta ya está guardada.
 function paintNube() {
+  prepararPush();
   const hueco = q('#view [data-nube]');
   if (hueco) hueco.innerHTML = nubeTarjeta();
+  paintRacha();
   // La hoja de recuperar avanza sola cuando aprueban el teléfono.
   const rec = q('.recuperar[data-estado]');
   if (rec && rec.dataset.estado !== (Nube.estado || '')) abrirRecuperar();
   const preguntar = state.ready && Nube.estado === undefined && route() === 'hoy';
-  let hoja = q('.nube-hoja:not(.recuperar)');
-  if (!preguntar) { hoja?.remove(); return; }
+  let hoja = q('.nube-hoja:not(.recuperar):not(.politica):not(.mensaje)');
+  if (!preguntar) { cerrarHoja(hoja); return; }
   if (hoja || q('.recuperar')) return;
   app.insertAdjacentHTML('beforeend', `<div class="nube-hoja" role="dialog" aria-modal="true" aria-labelledby="nube-titulo">
     <div class="glass card nube-caja">
-      <h2 id="nube-titulo">¿Deseas conectar tus datos al servidor?</h2>
-      <p>Pon tu nombre para estar más conectados y compartir tu agua. Se guarda una copia de tu progreso.</p>
+      <h2 id="nube-titulo">Únete a la racha</h2>
       <input class="nube-nombre" data-nombre maxlength="24" placeholder="Tu nombre" aria-label="Tu nombre" value="${escapar(Nube.nombre)}">
       <p class="nube-aviso" data-nube-aviso></p>
       <button type="button" class="primary" data-action="nubeAceptar">Aceptar</button>
+      ${NOTA_POLITICAS}
       <button type="button" class="nube-boton" data-action="nubeNo">Ahora no</button>
     </div></div>`);
 }
@@ -597,7 +688,95 @@ function paintNube() {
 function datosParaCompartir() {
   if (!state.ready) return null;
   const t = today();
-  return { ml: t.ml, meta: t.goal, racha: streak(), dia: dayKey(new Date()) };
+  const logrados = Object.keys(state.days).filter(metDuo).sort().slice(-120).join(',');
+  return { ml: t.ml, meta: t.goal, racha: streak(), dia: dayKey(new Date()), logrados };
+}
+
+/* ---------- Racha de dos ---------- */
+
+// En la racha de dos basta con que cada uno tome la mitad de su meta.
+const RACHA_DUO = 0.5;
+const metDuo = (key) => !!state.days[key] && state.days[key].ml >= state.days[key].goal * RACHA_DUO;
+
+// Días seguidos en que llegaron los dos. Hoy suma solo si ya llegaron los dos.
+function rachaJuntos(otros) {
+  const suyos = new Set(otros);
+  const los2 = (k) => metDuo(k) && suyos.has(k);
+  let d = new Date();
+  if (!los2(dayKey(d))) d = addDays(d, -1);
+  let n = 0;
+  while (los2(dayKey(d))) { n++; d = addDays(d, -1); }
+  return n;
+}
+
+function rachaContenido() {
+  const e = Nube.estado;
+  const tarjeta = (titulo, texto, extra = '') => `<div class="glass card racha-aviso"><b>${titulo}</b><p>${texto}</p>${extra}</div>`;
+  if (e === 'solicitado') return tarjeta(`Tu código: ${escapar(Nube.codigo)}`, 'Pasale este código a quien administra Hydra. Cuando apruebe tu teléfono, se arma la racha.');
+  if (e !== 'unido') {
+    return tarjeta('Todavía no tenés racha compartida', 'Cómo se arma: cada uno escribe su nombre y toca «Aceptar», le sale un código de 4 letras, y quien administra Hydra aprueba los dos códigos.',
+      `<button type="button" class="primary" data-action="rachaUnirme">Unirme</button>`);
+  }
+  const o = Nube.otro;
+  if (!o) return tarjeta('Falta tu compañero', 'Cuando la otra persona abra Hydra ya aprobada, aparece acá.');
+  const nombre = escapar(o.nombre || 'Tu compañero');
+  const suyos = (o.logrados || '').split(',').filter(Boolean);
+  const n = rachaJuntos(suyos);
+  const hoy = dayKey(new Date());
+  const yo = today();
+  const fila = (quien, ml, meta) => {
+    const pct = meta ? Math.round((ml / meta) * 100) : 0;
+    return `<div class="racha-fila"><span>${quien}</span><b>${pct} %</b><small>${fmt(ml)} de ${fmt(meta)} ml</small>
+      <div class="racha-barra"><div style="width:${Math.min(100, pct)}%"></div></div></div>`;
+  };
+  const semana = [...Array(7)].map((_, i) => {
+    const d = addDays(new Date(), i - 6);
+    const k = dayKey(d);
+    const cuantos = (metDuo(k) ? 1 : 0) + (suyos.includes(k) ? 1 : 0);
+    return `<span class="racha-dia d${cuantos}" aria-label="${k}: ${cuantos} de 2">${'DLMMJVS'[d.getDay()]}</span>`;
+  }).join('');
+  return `<div class="glass card racha-grande">
+      <svg width="170" height="96" viewBox="-20 -24 250 140">
+        <path d="M108 108 C 40 70 52 -6 108 30 C 164 -6 176 70 108 108 Z" fill="none" stroke="#a9d4ff" stroke-width="9" stroke-linecap="round" stroke-dasharray="70 4" opacity=".55"/>
+        <g fill="#2a63ad" stroke="#d8ecff" stroke-width="2.4" stroke-linejoin="round">${BALLENA}</g>${garabatos([['destello', 214, 76, 1.4], ['cruz', 2, 96, 1.4], ['burbujas', 200, -8, 1.3]])}
+      </svg>
+      <b>${n}</b><small>${n === 1 ? 'día' : 'días'} juntos</small>
+      <small>El día cuenta cuando cada uno toma la mitad de su meta.</small>
+    </div>
+    <div class="glass card">${fila('Vos', yo.ml, yo.goal)}${fila(nombre, o.dia === hoy ? o.ml : 0, o.meta)}</div>
+    <div class="glass card racha-semana">${semana}</div>
+    <button type="button" class="primary" data-action="pellizcar">Pellizcar a ${nombre}</button>
+    <p class="note" style="text-align:center" data-pellizco-aviso>${Nube.instantaneo ? 'Le llega como notificación, aunque tenga Hydra cerrada.' : 'Lo verá en cuanto abra Hydra.'}</p>`;
+}
+
+function paintRacha() {
+  const hueco = q('[data-racha]');
+  if (hueco) {
+    const html = rachaContenido();
+    if (hueco.dataset.html !== html) { hueco.innerHTML = html; hueco.dataset.html = html; }
+  }
+  const llegado = Nube.pellizcoNuevo();
+  if (!llegado) return;
+  q('.pellizco')?.remove();
+  const aviso = document.createElement('div');
+  aviso.className = 'pellizco';
+  aviso.setAttribute('role', 'status');
+  aviso.textContent = `${llegado.nombre} te pellizcó: ${llegado.mensaje}`;
+  app.append(aviso);
+  navigator.vibrate?.([80, 60, 80]);
+  setTimeout(() => aviso.remove(), 6000);
+}
+const FRASES_PELLIZCO = ['¡Tomá agua!', 'Un vasito por mí', 'Cuidemos la racha'];
+function abrirPellizco() {
+  app.insertAdjacentHTML('beforeend', `<div class="nube-hoja mensaje" role="dialog" aria-modal="true" aria-labelledby="pel-titulo">
+    <div class="glass card nube-caja">
+      <h2 id="pel-titulo">Pellizcar a ${escapar(Nube.otro?.nombre || 'tu compañero')}</h2>
+      <div class="frases">${FRASES_PELLIZCO.map((f) => `<button type="button" data-action="frasePellizco" data-value="${f}">${f}</button>`).join('')}</div>
+      <input class="nube-nombre" data-mensaje maxlength="80" placeholder="O escribí tu mensaje" aria-label="Mensaje">
+      <p class="nube-aviso" data-pel-aviso></p>
+      <button type="button" class="primary" data-action="enviarPellizco">Enviar pellizco</button>
+      <button type="button" class="nube-boton" data-action="pellizcoNo">Cancelar</button>
+    </div></div>`);
 }
 
 /* ---------- Copia de seguridad ---------- */
@@ -620,6 +799,38 @@ function restaurar(copia) {
   };
   draft = null;
   save();
+}
+
+// Políticas de uso: tienen que describir exactamente lo que hacen nube.js y firestore.rules.
+const NOTA_POLITICAS = '<p class="nube-nota">Tu agua y tu racha se comparten. <button type="button" class="nube-enlace" data-action="politicaAbrir">Políticas de uso</button></p>';
+const POLITICA = [
+  ['Qué es Hydra', 'Una aplicación personal para tomar agua, sin fines de lucro. No tiene publicidad y tus datos no se venden.'],
+  ['Es voluntario', 'Podés tocar «Ahora no» y usar Hydra igual: en ese caso tus datos quedan solo en tu teléfono.'],
+  ['Qué ve la otra persona', 'Si aceptás, la persona con la que compartís la racha ve tu nombre, el agua que tomaste hoy, tu meta, tu racha, los días en que tomaste al menos la mitad de tu meta y los pellizcos que le mandes, con su mensaje. Para avisarle también ve un identificador técnico de tu teléfono para notificaciones.'],
+  ['Copia de seguridad', 'También se guardan tu peso, altura, edad y género, tu historial de agua y tus horarios de avisos, para recuperarlos con tu código. La otra persona no los ve en la app.'],
+  ['Quién administra los datos', 'La persona que administra Hydra aprueba cada teléfono y puede ver todo lo guardado, incluida la copia de seguridad.'],
+  ['Dónde se guardan', 'En un proyecto privado de la aplicación en Google Firebase, en servidores de Estados Unidos. Los pellizcos se entregan con el servicio de notificaciones de Google, a través de un envío alojado en la cuenta de quien administra Hydra. Google puede registrar datos técnicos, como la dirección IP. No se recoge tu ubicación.'],
+  ['Tu código de recuperación', 'Quien tenga tu código y un teléfono aprobado puede recuperar tu copia. No lo compartas.'],
+  ['Cómo dejar de compartir', 'Tocá «Dejar» en la pantalla Hoy: se borra el agua compartida y no se envía nada más. La copia de seguridad se conserva hasta que pidas borrarla.'],
+  ['Borrar o consultar tus datos', 'Pedíselo a quien administra Hydra (quien te la instaló): puede mostrarte o borrar todo lo tuyo.']
+];
+
+function abrirPolitica() {
+  app.insertAdjacentHTML('beforeend', `<div class="nube-hoja politica" role="dialog" aria-modal="true" aria-labelledby="pol-titulo">
+    <div class="glass card nube-caja">
+      <h2 id="pol-titulo">Políticas de uso</h2>
+      <div class="politica-texto">${POLITICA.map(([t, p]) => `<h3>${t}</h3><p>${p}</p>`).join('')}</div>
+      <button type="button" class="primary" data-action="politicaNo">Entendido</button>
+    </div></div>`);
+}
+
+// La hoja sale deslizándose antes de quitarse.
+function cerrarHoja(el) {
+  if (!el) return;
+  if (el.matches(':focus-within')) el.classList.add('arriba');
+  el.classList.remove('nube-hoja', 'recuperar');
+  el.classList.add('nube-sale');
+  setTimeout(() => el.remove(), 260);
 }
 
 function hojaRecuperar(titulo, cuerpo, extra = '') {
@@ -647,7 +858,7 @@ function abrirRecuperar() {
   } else {
     hojaRecuperar('Recuperar mis datos', `<p>Primero hay que aprobar este teléfono. Escribí tu nombre.</p>
       <input class="nube-nombre" data-nombre maxlength="24" placeholder="Tu nombre" aria-label="Tu nombre" value="${escapar(Nube.nombre)}">
-      <button type="button" class="primary" data-action="nubeAceptar">Pedir aprobación</button>`, extra);
+      <button type="button" class="primary" data-action="nubeAceptar">Pedir aprobación</button>${NOTA_POLITICAS}`, extra);
   }
 }
 /* ---------- Movimiento ---------- */
@@ -741,7 +952,7 @@ function paintTabs(name) {
   bar.querySelectorAll('[data-tab]').forEach((a) => {
     if (a.dataset.tab === name) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
-  if (i >= 0) bar.querySelector('.tab-pill').style.transform = `translateX(${i * 80}px)`;
+  if (i >= 0) bar.querySelector('.tab-pill').style.transform = `translateX(${i * PASO_TAB}px)`;
 }
 
 function paintSave() {
@@ -792,6 +1003,24 @@ function render({ keep = true, animate = false } = {}) {
   }));
 }
 
+// Burbujas o corazones que suben desde un botón.
+function flotar(desde, tipo, cuantos) {
+  if (!desde || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (lite) cuantos = Math.ceil(cuantos * .6);
+  const a = app.getBoundingClientRect(), b = desde.getBoundingClientRect();
+  for (let i = 0; i < cuantos; i++) {
+    const s = document.createElement('span');
+    const lado = 7 + Math.random() * (tipo === 'corazon' ? 16 : 11);
+    s.className = tipo;
+    s.setAttribute('aria-hidden', 'true');
+    s.textContent = tipo === 'corazon' ? '♥' : '';
+    s.style.cssText = `left:${b.left - a.left + Math.random() * b.width}px;top:${b.top - a.top + b.height * .4}px;` + (tipo === 'corazon' ? `font-size:${lado + 6}px` : `width:${lado}px;height:${lado}px`);
+    app.append(s);
+    s.animate([{ transform: 'translate(0,0) scale(.5)', opacity: 0 }, { opacity: .95, offset: .15 }, { transform: `translate(${Math.random() * 60 - 30}px,${-90 - Math.random() * 150}px) scale(1.15)`, opacity: 0 }],
+      { duration: 900 + Math.random() * 700, delay: Math.random() * 220, easing: 'cubic-bezier(.2,.7,.4,1)', fill: 'backwards' }).onfinish = () => s.remove();
+  }
+}
+
 const actions = {
   mes: (v) => { calMes += Number(v); calDia = null; },
   dia: (v) => { calDia = v; },
@@ -821,6 +1050,7 @@ const actions = {
     state.days[dayKey(new Date())] = { ml: t.ml + Number(v), goal: t.goal };
     save();
     paintHoy(true);
+    flotar(q(`[data-action="sumar"][data-value="${v}"]`), 'burbuja', 6 + Number(v) / 50);
     schedule(); // el próximo aviso toma el progreso nuevo
     return false;
   },
@@ -856,7 +1086,7 @@ const actions = {
   },
   nubeNo: () => { Nube.ahoraNo(); return false; },
   recuperarAbrir: () => { abrirRecuperar(); return false; },
-  recuperarNo: () => { q('.recuperar').remove(); paintNube(); return false; },
+  recuperarNo: () => { cerrarHoja(q('.recuperar')); paintNube(); return false; },
   recuperarYa: (v, b) => {
     const aviso = q('[data-rec-aviso]');
     b.disabled = true;
@@ -865,12 +1095,14 @@ const actions = {
       if (!copia) { b.disabled = false; aviso.textContent = 'Ese código no existe. Revisalo.'; return; }
       draft = null;
       restaurar(copia);
-      q('.recuperar')?.remove();
+      cerrarHoja(q('.recuperar'));
       if (route() === 'hoy') render({ keep: false, animate: true }); else location.hash = '#/hoy';
       schedule();
     }).catch(() => { b.disabled = false; aviso.textContent = 'No se pudo conectar. Revisá internet.'; });
     return false;
   },
+  politicaAbrir: () => { abrirPolitica(); return false; },
+  politicaNo: () => { cerrarHoja(q('.politica')); return false; },
   codigoAbrir: () => {
     hojaRecuperar('Mi código de recuperación', `<p>Elegí uno que recuerdes, de 4 a 12 letras o números.</p>${campoCodigo}
       <button type="button" class="primary" data-action="codigoGuardar">Guardar código</button>`);
@@ -882,12 +1114,30 @@ const actions = {
     aviso.textContent = 'Guardando…';
     Nube.cambiarCodigo(q('[data-codigo]').value).then((r) => {
       if (r !== 'ok') { b.disabled = false; aviso.textContent = r === 'corto' ? 'Tiene que tener de 4 a 12 letras o números.' : 'Ese código ya está en uso.'; return; }
-      q('.recuperar')?.remove();
+      cerrarHoja(q('.recuperar'));
       render();
     }).catch(() => { b.disabled = false; aviso.textContent = 'No se pudo guardar. Revisá internet.'; });
     return false;
   },
   nubeAbrir: () => { Nube.volverAPreguntar(); return false; },
+  // La hoja para unirse se muestra en Hoy.
+  rachaUnirme: () => { if (Nube.estado === 'no') Nube.volverAPreguntar(); location.hash = '#/hoy'; return false; },
+  pellizcar: () => { abrirPellizco(); return false; },
+  pellizcoNo: () => { cerrarHoja(q('.mensaje')); return false; },
+  frasePellizco: (v) => { q('[data-mensaje]').value = v; return false; },
+  enviarPellizco: (v, b) => {
+    const aviso = q('[data-pel-aviso]');
+    b.disabled = true;
+    aviso.textContent = 'Enviando…';
+    Nube.pellizcar(q('[data-mensaje]').value).then((ok) => {
+      if (ok) flotar(q('[data-action="pellizcar"]'), 'corazon', 14);
+      if (!ok) { b.disabled = false; aviso.textContent = 'No se pudo enviar. Revisá internet.'; return; }
+      cerrarHoja(q('.mensaje'));
+      const a = q('[data-pellizco-aviso]');
+      if (a) a.textContent = ok === 'ya' ? '¡Pellizco enviado! Ya le sonó el teléfono.' : 'Pellizco guardado. Lo verá al abrir Hydra.';
+    });
+    return false;
+  },
   nubeDejar: () => {
     if (!confirmarDejar) {
       confirmarDejar = true;
@@ -1053,7 +1303,7 @@ function initPager() {
     g.cur.style.transform = `translateX(${dx}px)`;
     if (g.nb) g.nb.style.transform = `translateX(${g.dir * g.w + dx}px)`;
     const p = clamp(-dx / g.w, -1, 1);
-    pill().style.transform = `translateX(${(g.i + p) * 80}px)`;
+    pill().style.transform = `translateX(${(g.i + p) * PASO_TAB}px)`;
     const near = g.i + (Math.abs(p) > 0.5 && g.nb ? g.dir : 0); // la etiqueta activa cambia al pasar la mitad
     if (near !== g.near) { g.near = near; markTab(TAB_ROUTES[near]); }
   });
@@ -1223,8 +1473,8 @@ if (state.ready && hoyGuardado) { hoyGuardado.goal = goalOf(state.profile); save
 
 app.innerHTML = `<div id="view"></div>${tabs()}`;
 Nube.iniciar(datosParaCompartir, datosParaRespaldar, paintNube);
-// Con la app a la vista, trae el agua del otro cada 30 segundos.
-setInterval(() => { if (!document.hidden && (route() === 'hoy' || q('.recuperar'))) Nube.sincronizar(0); }, 15000);
+// Con la app a la vista, revisa cada 8 segundos: así un pellizco llega casi al momento.
+setInterval(() => { if (!document.hidden) Nube.sincronizar(0); }, 8000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) Nube.sincronizar(0); });
 initPager();
 document.fonts?.ready.then(() => placePills(q('#view'))); // con la fuente cargada cambian los anchos

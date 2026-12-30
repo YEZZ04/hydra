@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Identificadores públicos del proyecto de Firebase (no son secretos). -->
+<resources>
+    <string name="google_app_id" translatable="false">1:229058531452:android:d917f012b13512976b39f9</string>
+    <string name="gcm_defaultSenderId" translatable="false">229058531452</string>
+    <string name="google_api_key" translatable="false">AIzaSyCo9WtDkzeluv8A3EAO6xf2UI09AYhC44k</string>
+    <string name="project_id" translatable="false">hydra-agua</string>
+</resources>

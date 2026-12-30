@@ -1,5 +1,9 @@
 package app.hydra.agua;
 
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.os.Build;
+import com.google.firebase.messaging.FirebaseMessaging;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -23,6 +27,26 @@ public class HydraAvisosPlugin extends Plugin {
 
     static void avisarRegistro() {
         if (activo != null) activo.notifyListeners("registro", new JSObject());
+    }
+
+    /** Prepara el canal de pellizcos y devuelve la dirección de avisos de este teléfono. */
+    @PluginMethod
+    public void tokenPush(PluginCall call) {
+        try {
+            if (Build.VERSION.SDK_INT >= 26) {
+                NotificationChannel canal = new NotificationChannel("pellizcos", "Pellizcos", NotificationManager.IMPORTANCE_HIGH);
+                canal.enableVibration(true);
+                canal.setVibrationPattern(new long[] { 0, 120, 80, 120 });
+                getContext().getSystemService(NotificationManager.class).createNotificationChannel(canal);
+            }
+            FirebaseMessaging.getInstance().getToken().addOnCompleteListener(tarea -> {
+                JSObject out = new JSObject();
+                out.put("token", tarea.isSuccessful() && tarea.getResult() != null ? tarea.getResult() : "");
+                call.resolve(out);
+            });
+        } catch (Exception e) {
+            call.reject("Sin avisos al instante", e);
+        }
     }
 
     @PluginMethod

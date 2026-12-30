@@ -9,6 +9,12 @@ service cloud.firestore {
         && request.auth.uid in get(/databases/$(database)/documents/pareja/miembros).data.uids;
     }
 
+    // Dirección del envío de avisos: se escribe a mano en la consola.
+    match /pareja/envio {
+      allow get: if miembro();
+      allow write: if false;
+    }
+
     // Ningún teléfono puede agregarse a sí mismo.
     match /pareja/miembros {
       allow get: if miembro();
@@ -39,7 +45,11 @@ service cloud.firestore {
       allow get: if miembro();
       allow delete: if request.auth != null && request.auth.uid == uid;
       allow create, update: if miembro() && request.auth.uid == uid
-        && request.resource.data.keys().hasOnly(['nombre', 'ml', 'meta', 'racha', 'dia'])
+        && request.resource.data.keys().hasOnly(['nombre', 'ml', 'meta', 'racha', 'dia', 'logrados', 'pellizco', 'mensaje', 'token'])
+        && request.resource.data.get('token', '') is string && request.resource.data.get('token', '').size() < 500
+        && request.resource.data.get('mensaje', '') is string && request.resource.data.get('mensaje', '').size() <= 80
+        && request.resource.data.get('logrados', '') is string && request.resource.data.get('logrados', '').size() < 2000
+        && request.resource.data.get('pellizco', 0) is int
         && request.resource.data.nombre is string && request.resource.data.nombre.size() <= 24
         && request.resource.data.ml is int && request.resource.data.meta is int
         && request.resource.data.racha is int

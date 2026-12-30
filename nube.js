@@ -21,6 +21,7 @@ const Nube = (() => {
   let alCambiar = () => {};
   let espera;
   let cola = Promise.resolve();
+  let envio; // dirección que manda el aviso al instante (se lee de pareja/envio)
   let error = false;
 
   async function pedir(url, opciones) {
@@ -68,7 +69,7 @@ const Nube = (() => {
 
   async function ciclo() {
     if (n.estado !== 'solicitado' && n.estado !== 'unido') return;
-    const antes = JSON.stringify([n.estado, n.otro, error]);
+    const antes = JSON.stringify([n.estado, n.otro, error, !!envio]);
     try {
       await token();
       let miembros = null;
@@ -80,8 +81,9 @@ const Nube = (() => {
       if (miembros && miembros.includes(n.uid)) {
         if (n.estado === 'no') return; // dejó de compartir mientras tanto
         n.estado = 'unido';
+        if (!envio) { try { envio = (await doc('pareja/envio')).url; } catch { /* todavía sin envío al instante */ } }
         const d = datos();
-        if (d) await doc(`agua/${n.uid}`, 'PATCH', { ...d, nombre: n.nombre });
+        if (d) await doc(`agua/${n.uid}`, 'PATCH', { ...d, nombre: n.nombre, ...(n.pellizco ? { pellizco: n.pellizco, mensaje: n.mensaje || '' } : {}), ...(n.push ? { token: n.push } : {}) });
         // Copia de seguridad: solo se sube cuando algo cambió.
         const c = copia();
         if (c) {
@@ -108,7 +110,21 @@ const Nube = (() => {
       error = true;
     }
     guardar();
-    if (JSON.stringify([n.estado, n.otro, error]) !== antes) alCambiar();
+    if (JSON.stringify([n.estado, n.otro, error, !!envio]) !== antes) alCambiar();
+  }
+
+  // Pide al servidor propio que notifique ya. Si no está configurado o falla, el pellizco
+  // igual queda guardado y aparece cuando la otra persona abra Hydra.
+  async function avisarAlInstante(mensaje) {
+    try {
+      if (!envio) envio = (await doc('pareja/envio')).url;
+      if (!/^https:\/\/script\.google\.com\//.test(envio || '')) return false;
+      const r = await pedir(envio, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ idToken: await token(), mensaje }) });
+      return !!r?.ok;
+    } catch (e) {
+      console.warn('No se pudo avisar al instante', e);
+      return false;
+    }
   }
 
   const enFila = (tarea) => { cola = cola.then(tarea).catch((e) => console.warn(e)); return cola; };
@@ -119,9 +135,35 @@ const Nube = (() => {
     get codigo() { return n.codigo || ''; },
     get otro() { return n.otro || null; },
     get error() { return error; },
+    get instantaneo() { return !!envio; },
 
     get recuperacion() { return n.recuperacion || ''; },
 
+    // Devuelve el nombre del otro si mandó un pellizco que todavía no se mostró (de las últimas 24 h).
+    pellizcoNuevo() {
+      const o = n.otro;
+      if (n.estado !== 'unido' || !o?.pellizco || o.pellizco <= (n.visto || 0)) return '';
+      n.visto = o.pellizco;
+      guardar();
+      return Date.now() - o.pellizco < 24 * 3600 * 1000 ? { nombre: o.nombre || 'Tu compañero', mensaje: o.mensaje || '¡tomá agua!' } : null;
+    },
+
+    async pellizcar(mensaje) {
+      n.mensaje = String(mensaje || '').trim().slice(0, 80);
+      n.pellizco = Date.now();
+      guardar();
+      await enFila(ciclo);
+      if (error || n.estado !== 'unido') return '';
+      return (await avisarAlInstante(n.mensaje)) ? 'ya' : 'luego';
+    },
+
+    // Guarda la dirección de avisos de este teléfono para que la otra persona pueda despertarlo.
+    ponerPush(valor) {
+      if (!valor || valor === n.push) return;
+      n.push = valor;
+      guardar();
+      this.sincronizar(0);
+    },
     iniciar(obtenerDatos, obtenerCopia, repintar) { datos = obtenerDatos; copia = obtenerCopia; alCambiar = repintar; },
 
     // Trae la copia guardada con ese código (solo en un teléfono aprobado). null si no existe.
