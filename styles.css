@@ -317,3 +317,5 @@ h1 { margin: 0; font-family: var(--display); font-weight: 700; font-size: 34px; 
 .nube-caja .nube-aviso:empty { display: none; }
 .nube-clave { letter-spacing: 1.5px; user-select: text; }
 .nube-codigo { text-transform: uppercase; letter-spacing: 1.5px; text-align: center; }
+/* Al escribir, la hoja sube arriba: el teclado de Android tapa la parte de abajo. */
+.nube-hoja:focus-within { align-items: flex-start; padding-top: calc(env(safe-area-inset-top, 0px) + 24px); }
