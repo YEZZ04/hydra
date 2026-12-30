@@ -112,14 +112,20 @@ const Nube = (() => {
           }
         }
         const otro = miembros.find((u) => u !== n.uid);
-        n.otro = null;
-        if (otro) {
-          try { n.otro = await doc(`agua/${otro}`); } catch (e) { if (e.status !== 404) throw e; }
+        // Lo último que subió la otra persona se conserva si falla la conexión.
+        if (!otro) n.otro = null;
+        else {
+          try { n.otro = await doc(`agua/${otro}`); } catch (e) { if (e.status !== 404) throw e; n.otro = null; }
         }
       } else {
         n.estado = 'solicitado';
         n.otro = null;
         await publicarCodigo();
+        // El agua se sube desde ya: así el otro la ve apenas se conecten, sin esperar a que se abra Hydra.
+        const d = datos();
+        if (d) {
+          try { await doc(`agua/${n.uid}`, 'PATCH', { ...d, nombre: n.nombre }); } catch (e) { if (e.status !== 403) throw e; }
+        }
       }
       error = false;
     } catch (e) {

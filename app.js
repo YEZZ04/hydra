@@ -749,7 +749,7 @@ function rachaContenido() {
       <b>${n}</b><small>${n === 1 ? 'día' : 'días'} juntos</small>
       <small>El día cuenta cuando cada uno toma la mitad de su meta.</small>
     </div>
-    <div class="glass card">${fila('Vos', yo.ml, yo.goal)}${fila(nombre, o.dia === hoy ? o.ml : 0, o.meta)}</div>
+    <div class="glass card">${fila('Vos', yo.ml, yo.goal)}${o.dia === hoy ? fila(nombre, o.ml, o.meta) : `<p class="note">${nombre} todavía no registró agua hoy.</p>`}</div>
     <div class="glass card racha-semana">${semana}</div>
     <button type="button" class="primary" data-action="pellizcar">Pellizcar a ${nombre}</button>
     <p class="note" style="text-align:center" data-pellizco-aviso>${Nube.instantaneo ? 'Le llega como notificación, aunque tenga Hydra cerrada.' : 'Lo verá en cuanto abra Hydra.'}</p>`;

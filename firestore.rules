@@ -66,7 +66,7 @@ service cloud.firestore {
     match /agua/{uid} {
       allow get: if miembro();
       allow delete: if request.auth != null && request.auth.uid == uid;
-      allow create, update: if miembro() && request.auth.uid == uid
+      allow create, update: if request.auth != null && request.auth.uid == uid && (miembro() || !completa())
         && request.resource.data.keys().hasOnly(['nombre', 'ml', 'meta', 'racha', 'dia', 'logrados', 'pellizco', 'mensaje', 'token'])
         && request.resource.data.get('token', '') is string && request.resource.data.get('token', '').size() < 500
         && request.resource.data.get('mensaje', '') is string && request.resource.data.get('mensaje', '').size() <= 80
