@@ -21,9 +21,10 @@ service cloud.firestore {
     }
 
     // La racha es de dos. Se arma una sola vez, escribiendo el código del otro teléfono;
-    // cuando ya hay dos, nadie más puede entrar (cambiarlo solo se puede desde la consola).
+    // cuando ya hay dos, nadie más puede entrar (cambiarlo pide que uno de los dos la termine).
     match /pareja/miembros {
       allow get: if miembro();
+      allow delete: if miembro(); // cualquiera de los dos puede terminar la racha
       allow create, update: if request.auth != null && !completa()
         && request.resource.data.keys().hasOnly(['uids', 'codigo'])
         && request.resource.data.uids is list && request.resource.data.uids.size() == 2

@@ -120,14 +120,36 @@ const today = () => state.days[dayKey(new Date())] || { ml: 0, goal: goalOf(stat
 const RACHA_MIN = 0.8; // un día cuenta para la racha desde el 80 % de la meta
 const met = (key) => !!state.days[key] && state.days[key].ml >= state.days[key].goal * RACHA_MIN;
 
-// Días seguidos llegando al mínimo. Hoy suma solo si ya llegó.
-function streak() {
-  let d = new Date();
-  if (!met(dayKey(d))) d = addDays(d, -1);
+// Protectores de racha: cuántos hay por mes según los días que lleva la racha.
+const cupoProtectores = (n) => (n >= 30 ? 5 : n >= 20 ? 4 : n >= 10 ? 3 : 0);
+
+// Recorre los días desde `desde`: un día sin cumplir gasta un protector del mes (la racha no
+// suma, pero tampoco se corta); sin protectores, vuelve a cero. Hoy suma solo si ya se cumplió.
+function recorrerRacha(desde, cumplido) {
+  const hoy = dayKey(new Date());
+  const usados = {};
   let n = 0;
-  while (met(dayKey(d))) { n++; d = addDays(d, -1); }
-  return n;
+  if (desde) {
+    const [a, m, dia] = desde.split('-').map(Number);
+    for (let d = new Date(a, m - 1, dia); dayKey(d) < hoy; d = addDays(d, 1)) {
+      const k = dayKey(d);
+      const mes = k.slice(0, 7);
+      if (cumplido(k)) n++;
+      else if ((usados[mes] || 0) < cupoProtectores(n)) usados[mes] = (usados[mes] || 0) + 1;
+      else n = 0;
+    }
+  }
+  if (cumplido(hoy)) n++;
+  const cupo = cupoProtectores(n);
+  return { n, cupo, quedan: Math.max(0, cupo - (usados[hoy.slice(0, 7)] || 0)) };
 }
+
+const miRacha = () => recorrerRacha(Object.keys(state.days).sort()[0], met);
+const streak = () => miRacha().n;
+
+const textoProtectores = ({ cupo, quedan }) => (cupo
+  ? `🛡️ Protectores: ${quedan} de ${cupo} este mes`
+  : '🛡️ Con 10 días de racha ganás 3 protectores');
 
 const minutes = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
 
@@ -647,6 +669,7 @@ const screens = {
         <a href="#/calendario" class="cal-link">Ver calendario completo</a>
       </div>
       <div class="section">
+        <div class="glass card nube"><div class="nube-texto"><b>${textoProtectores(miRacha())}</b><small>Si un día no llegás, se usa uno solo y tu racha no se corta. 10 días: 3 · 20 días: 4 · 30 días: 5. Se renuevan cada mes.</small></div></div>
         <span class="label inset">Rangos</span>
         <div class="glass card">${RANKS.map((r) => `<div class="rank">
           <div style="width:44px;height:44px;flex-shrink:0;opacity:${racha >= r.dias ? 1 : .4}">${rankArt(r, 44)}</div>
@@ -734,11 +757,7 @@ const metDuo = (key) => !!state.days[key] && state.days[key].ml >= state.days[ke
 function rachaJuntos(otros) {
   const suyos = new Set(otros);
   const los2 = (k) => metDuo(k) && suyos.has(k);
-  let d = new Date();
-  if (!los2(dayKey(d))) d = addDays(d, -1);
-  let n = 0;
-  while (los2(dayKey(d))) { n++; d = addDays(d, -1); }
-  return n;
+  return recorrerRacha(Object.keys(state.days).filter(los2).sort()[0], los2);
 }
 
 function rachaContenido() {
@@ -756,11 +775,12 @@ function rachaContenido() {
       `<button type="button" class="primary" data-action="rachaUnirme">Unirme</button>`);
   }
   const o = Nube.otro;
-  const dejar = `<button type="button" class="nube-boton" data-action="nubeDejar">${confirmarDejar ? '¿Seguro?' : 'Dejar de compartir'}</button>`;
+  const dejar = `<button type="button" class="nube-boton" data-action="nubeDejar">${confirmarDejar ? '¿Terminar para los dos?' : 'Terminar la racha'}</button>`;
   if (!o) return tarjeta('Falta tu compañero', 'Cuando la otra persona abra Hydra, aparece acá.', dejar);
   const nombre = escapar(o.nombre || 'Tu compañero');
   const suyos = (o.logrados || '').split(',').filter(Boolean);
-  const n = rachaJuntos(suyos);
+  const juntos = rachaJuntos(suyos);
+  const n = juntos.n;
   const hoy = dayKey(new Date());
   const yo = today();
   const fila = (quien, ml, meta) => {
@@ -781,6 +801,7 @@ function rachaContenido() {
       </svg>
       <b>${n}</b><small>${n === 1 ? 'día' : 'días'} juntos</small>
       <small>El día cuenta cuando cada uno toma la mitad de su meta.</small>
+      <small>${textoProtectores(juntos)}</small>
     </div>
     <div class="glass card">${fila('Vos', yo.ml, yo.goal)}${o.dia === hoy ? fila(nombre, o.ml, o.meta) : `<p class="note">${nombre} todavía no registró agua hoy.</p>`}</div>
     <div class="glass card racha-semana">${semana}</div>
@@ -851,7 +872,7 @@ const POLITICA = [
   ['Quién administra los datos', 'La racha se arma con un código y es solo de dos teléfonos. La persona que administra Hydra puede ver todo lo guardado, incluida la copia de seguridad, y cambiar qué teléfonos participan.'],
   ['Dónde se guardan', 'Lo que anotás desde la notificación o el widget se sube aunque Hydra esté cerrada. Se guarda en un proyecto privado de la aplicación en Google Firebase, en servidores de Estados Unidos. Los pellizcos se entregan con el servicio de notificaciones de Google, a través de un envío alojado en la cuenta de quien administra Hydra. Google puede registrar datos técnicos, como la dirección IP. No se recoge tu ubicación.'],
   ['Tu código de recuperación', 'Quien tenga tu código y un teléfono aprobado puede recuperar tu copia. No lo compartas.'],
-  ['Cómo dejar de compartir', 'Tocá «Dejar» en la pantalla Hoy: se borra el agua compartida y no se envía nada más. La copia de seguridad se conserva hasta que pidas borrarla.'],
+  ['Cómo dejar de compartir', 'Tocá «Terminar la racha» al final de la pestaña Racha: se termina para los dos, se borra tu agua compartida y no se envía nada más. La copia de seguridad se conserva hasta que pidas borrarla.'],
   ['Borrar o consultar tus datos', 'Pedíselo a quien administra Hydra (quien te la instaló): puede mostrarte o borrar todo lo tuyo.']
 ];
 

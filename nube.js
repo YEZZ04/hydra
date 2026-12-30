@@ -284,6 +284,8 @@ const Nube = (() => {
           await token();
           await doc(`agua/${n.uid}`, 'DELETE');
           await doc(`solicitudes/${n.uid}`, 'DELETE');
+          // Terminar la racha libera los dos lugares, para poder armar otra.
+          if (n.estado === 'unido') await doc('pareja/miembros', 'DELETE');
           n.estado = 'no';
           n.otro = null;
           error = false;
