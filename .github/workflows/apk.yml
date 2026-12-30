@@ -37,7 +37,7 @@ jobs:
       - name: Copiar la app web
         run: |
           mkdir -p android-app/www
-          cp index.html styles.css app.js android-app/www/
+          cp index.html styles.css app.js nube.js android-app/www/
           cp -r fonts icons android-app/www/
 
       - name: Instalar dependencias

@@ -354,6 +354,7 @@ const screens = {
         <span class="label inset">Añadir</span>
         <div class="adds">${add(100, 'drop', 'Sorbo')}${add(200, 'glass', 'Vaso')}${add(500, 'bottle', 'Termo')}</div>
       </div>
+      <div data-nube>${nubeTarjeta()}</div>
       <a class="next glass" href="#/avisos">
         <span class="next-icon">${svg(20, PATHS.clock, { stroke: '#7dd3fc' })}</span>
         <span style="display:flex;flex-direction:column;gap:2px;flex:1">
@@ -521,6 +522,55 @@ const screens = {
   }
 };
 
+/* ---------- Compartir con tu pareja ---------- */
+
+const escapar = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+let confirmarDejar = false;
+
+function nubeTarjeta() {
+  const e = Nube.estado;
+  const fila = (titulo, detalle, extra = '') => `<div class="glass card nube"><div class="nube-texto"><b>${titulo}</b><small>${detalle}</small></div>${extra}</div>`;
+  const boton = (accion, texto) => `<button type="button" class="nube-boton" data-action="${accion}">${texto}</button>`;
+  if (e === 'no') return fila('Compartir con tu pareja', 'Ahora no estás compartiendo', boton('nubeAbrir', 'Conectar'));
+  if (e === 'solicitado') {
+    return fila(`Tu código: ${escapar(Nube.codigo)}`, Nube.error ? 'Sin conexión, reintenta solo' : 'Esperando que aprueben este teléfono', boton('nubeDejar', confirmarDejar ? '¿Seguro?' : 'Cancelar'));
+  }
+  if (e !== 'unido') return '';
+  const salir = boton('nubeDejar', confirmarDejar ? '¿Seguro?' : 'Dejar');
+  const o = Nube.otro;
+  if (!o) return fila('Conectado', Nube.error ? 'Sin conexión, reintenta solo' : 'Todavía no hay datos de tu pareja', salir);
+  const hoy = o.dia === dayKey(new Date());
+  const ml = hoy ? o.ml : 0;
+  const pct = o.meta ? Math.round((ml / o.meta) * 100) : 0;
+  return fila(`${escapar(o.nombre)} · ${pct} %`,
+    `${hoy ? `${fmt(ml)} de ${fmt(o.meta)} ml` : 'Hoy todavía no registró'} · racha ${o.racha} ${o.racha === 1 ? 'día' : 'días'}`, salir);
+}
+
+// Pregunta una sola vez, cuando la meta ya está guardada.
+function paintNube() {
+  const hueco = q('#view [data-nube]');
+  if (hueco) hueco.innerHTML = nubeTarjeta();
+  const preguntar = state.ready && Nube.estado === undefined && route() === 'hoy';
+  let hoja = q('.nube-hoja');
+  if (!preguntar) { hoja?.remove(); return; }
+  if (hoja) return;
+  app.insertAdjacentHTML('beforeend', `<div class="nube-hoja" role="dialog" aria-modal="true" aria-labelledby="nube-titulo">
+    <div class="glass card nube-caja">
+      <h2 id="nube-titulo">¿Deseas conectar tus datos al servidor?</h2>
+      <p>Tu pareja va a ver tu nombre, el agua de hoy, tu porcentaje y tu racha. Nada más, sin ubicación.</p>
+      <input class="nube-nombre" data-nombre maxlength="24" placeholder="Tu nombre" aria-label="Tu nombre" value="${escapar(Nube.nombre)}">
+      <p class="nube-aviso" data-nube-aviso></p>
+      <button type="button" class="primary" data-action="nubeAceptar">Aceptar</button>
+      <button type="button" class="nube-boton" data-action="nubeNo">Ahora no</button>
+    </div></div>`);
+}
+
+function datosParaCompartir() {
+  if (!state.ready) return null;
+  const t = today();
+  return { ml: t.ml, meta: t.goal, racha: streak(), dia: dayKey(new Date()) };
+}
+
 /* ---------- Movimiento ---------- */
 
 const app = document.getElementById('app');
@@ -655,6 +705,7 @@ function render({ keep = true, animate = false } = {}) {
   if (scroll) screen.scrollTop = scroll;
   if (focus) view.querySelector(focus)?.focus({ preventScroll: true });
   paintTabs(name);
+  paintNube();
   // Dos cuadros después, para que el navegador vea el valor inicial y anime hacia el final.
   requestAnimationFrame(() => requestAnimationFrame(() => {
     view.querySelectorAll('[data-bar]').forEach((b) => { b.style.width = `${b.dataset.bar}%`; });
@@ -709,7 +760,34 @@ const actions = {
     }
     return false;
   },
-  probar: (v, b) => { bump(b, 'pop'); if (native) testNative(); else remind(); return false; }
+  probar: (v, b) => { bump(b, 'pop'); if (native) testNative(); else remind(); return false; },
+  nubeAceptar: (v, b) => {
+    const nombre = q('[data-nombre]').value.trim();
+    const aviso = q('[data-nube-aviso]');
+    if (!nombre) { aviso.textContent = 'Escribí tu nombre para que te reconozca.'; return false; }
+    b.disabled = true;
+    aviso.textContent = 'Conectando…';
+    Nube.aceptar(nombre).then(() => {
+      if (Nube.estado !== undefined) return;
+      b.disabled = false;
+      const a = q('[data-nube-aviso]');
+      if (a) a.textContent = 'No se pudo conectar. Revisá internet y probá de nuevo.';
+    });
+    return false;
+  },
+  nubeNo: () => { Nube.ahoraNo(); return false; },
+  nubeAbrir: () => { Nube.volverAPreguntar(); return false; },
+  nubeDejar: () => {
+    if (!confirmarDejar) {
+      confirmarDejar = true;
+      setTimeout(() => { confirmarDejar = false; paintNube(); }, 4000);
+    } else {
+      confirmarDejar = false;
+      Nube.dejar();
+    }
+    paintNube();
+    return false;
+  }
 };
 
 app.addEventListener('click', (e) => {
@@ -1016,7 +1094,8 @@ async function testNative() {
   } catch (err) { console.warn('No se pudo mostrar el aviso de prueba', err); }
 }
 function schedule() {
-  if (native) { scheduleNative(); return; }
+  Nube.sincronizar(); // cada cambio de agua o de meta también llega al otro teléfono
+  if (native){ scheduleNative(); return; }
   clearTimeout(timer);
   const next = nextReminder();
   if (!next || !state.ready) return;
@@ -1032,6 +1111,10 @@ const hoyGuardado = state.days[dayKey(new Date())];
 if (state.ready && hoyGuardado) { hoyGuardado.goal = goalOf(state.profile); save(); }
 
 app.innerHTML = `<div id="view"></div>${tabs()}`;
+Nube.iniciar(datosParaCompartir, paintNube);
+// Con la app a la vista, trae el agua del otro cada 30 segundos.
+setInterval(() => { if (!document.hidden && route() === 'hoy') Nube.sincronizar(0); }, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) Nube.sincronizar(0); });
 initPager();
 document.fonts?.ready.then(() => placePills(q('#view'))); // con la fuente cargada cambian los anchos
 window.addEventListener('resize', () => placePills(q('#view')));

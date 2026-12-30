@@ -1,0 +1,160 @@
+'use strict';
+
+/* Compartir el agua entre los dos teléfonos, con Firebase por REST (sin librerías).
+   La clave web no es secreta: el acceso lo deciden las reglas de firestore.rules. */
+const Nube = (() => {
+  const KEY = 'AIzaSyCo9WtDkzeluv8A3EAO6xf2UI09AYhC44k';
+  const DOCS = 'https://firestore.googleapis.com/v1/projects/hydra-agua/databases/(default)/documents';
+  const STORE_NUBE = 'hydra:nube';
+
+  // estado: undefined (sin preguntar) | 'no' | 'solicitado' | 'unido'
+  let n = {};
+  try { n = JSON.parse(localStorage.getItem(STORE_NUBE)) || {}; } catch { n = {}; }
+  const guardar = () => localStorage.setItem(STORE_NUBE, JSON.stringify(n));
+
+  let sesion = null; // { token, vence }
+  let datos = () => null;
+  let alCambiar = () => {};
+  let espera;
+  let cola = Promise.resolve();
+  let error = false;
+
+  async function pedir(url, opciones) {
+    const res = await fetch(url, opciones);
+    if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
+    return res.status === 204 ? null : res.json();
+  }
+
+  async function token() {
+    if (sesion && Date.now() < sesion.vence) return sesion.token;
+    let r;
+    if (n.refresh) {
+      r = await pedir(`https://securetoken.googleapis.com/v1/token?key=${KEY}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: `grant_type=refresh_token&refresh_token=${encodeURIComponent(n.refresh)}`
+      });
+      r = { idToken: r.id_token, refreshToken: r.refresh_token, localId: r.user_id, expiresIn: r.expires_in };
+    } else {
+      r = await pedir(`https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${KEY}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"returnSecureToken":true}'
+      });
+    }
+    n.uid = r.localId;
+    n.refresh = r.refreshToken;
+    guardar();
+    sesion = { token: r.idToken, vence: Date.now() + (Number(r.expiresIn) - 60) * 1000 };
+    return sesion.token;
+  }
+
+  const aCampos = (o) => ({ fields: Object.fromEntries(Object.entries(o).map(([k, v]) =>
+    [k, typeof v === 'number' ? { integerValue: String(Math.round(v)) } : { stringValue: v }])) });
+  const deCampos = (doc) => Object.fromEntries(Object.entries(doc.fields || {}).map(([k, v]) =>
+    [k, v.integerValue !== undefined ? Number(v.integerValue)
+      : v.arrayValue ? (v.arrayValue.values || []).map((x) => x.stringValue) : v.stringValue]));
+
+  async function doc(ruta, metodo = 'GET', cuerpo) {
+    const t = await token();
+    const r = await pedir(`${DOCS}/${ruta}`, {
+      method: metodo,
+      headers: { Authorization: `Bearer ${t}`, 'Content-Type': 'application/json' },
+      body: cuerpo && JSON.stringify(aCampos(cuerpo))
+    });
+    return metodo === 'GET' ? deCampos(r) : r;
+  }
+
+  async function ciclo() {
+    if (n.estado !== 'solicitado' && n.estado !== 'unido') return;
+    const antes = JSON.stringify([n.estado, n.otro, error]);
+    try {
+      await token();
+      let miembros = null;
+      try {
+        miembros = (await doc('pareja/miembros')).uids || [];
+      } catch (e) {
+        if (e.status !== 403 && e.status !== 404) throw e; // 403: todavía no aprobado
+      }
+      if (miembros && miembros.includes(n.uid)) {
+        if (n.estado === 'no') return; // dejó de compartir mientras tanto
+        n.estado = 'unido';
+        const d = datos();
+        if (d) await doc(`agua/${n.uid}`, 'PATCH', { ...d, nombre: n.nombre });
+        const otro = miembros.find((u) => u !== n.uid);
+        n.otro = null;
+        if (otro) {
+          try { n.otro = await doc(`agua/${otro}`); } catch (e) { if (e.status !== 404) throw e; }
+        }
+      } else {
+        n.estado = 'solicitado';
+        n.otro = null;
+      }
+      error = false;
+    } catch (e) {
+      console.warn('No se pudo sincronizar', e);
+      error = true;
+    }
+    guardar();
+    if (JSON.stringify([n.estado, n.otro, error]) !== antes) alCambiar();
+  }
+
+  const enFila = (tarea) => { cola = cola.then(tarea).catch((e) => console.warn(e)); return cola; };
+
+  return {
+    get estado() { return n.estado; },
+    get nombre() { return n.nombre || ''; },
+    get codigo() { return n.codigo || ''; },
+    get otro() { return n.otro || null; },
+    get error() { return error; },
+
+    iniciar(obtenerDatos, repintar) { datos = obtenerDatos; alCambiar = repintar; },
+
+    // Varias llamadas seguidas se juntan en una sola.
+    sincronizar(ms = 1200) {
+      clearTimeout(espera);
+      espera = setTimeout(() => enFila(ciclo), ms);
+    },
+
+    // El usuario aceptó compartir: envía la solicitud.
+    aceptar(nombre) {
+      return enFila(async () => {
+        n.nombre = nombre.trim().slice(0, 24);
+        const letras = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        n.codigo = n.codigo || Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => letras[b % letras.length]).join('');
+        try {
+          await token();
+          await doc(`solicitudes/${n.uid}`, 'PATCH', { nombre: n.nombre, codigo: n.codigo });
+          n.estado = 'solicitado';
+          error = false;
+          guardar();
+          await ciclo();
+        } catch (e) {
+          console.warn('No se pudo conectar', e);
+          error = true;
+        }
+        alCambiar();
+      });
+    },
+
+    ahoraNo() { n.estado = 'no'; guardar(); alCambiar(); },
+
+    // Borra lo compartido desde este teléfono.
+    dejar() {
+      return enFila(async () => {
+        try {
+          await token();
+          await doc(`agua/${n.uid}`, 'DELETE');
+          await doc(`solicitudes/${n.uid}`, 'DELETE');
+          n.estado = 'no';
+          n.otro = null;
+          error = false;
+          guardar();
+        } catch (e) {
+          console.warn('No se pudo dejar de compartir', e);
+          error = true;
+        }
+        alCambiar();
+      });
+    },
+
+    volverAPreguntar() { delete n.estado; guardar(); alCambiar(); }
+  };
+})();

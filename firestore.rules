@@ -1,0 +1,39 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Solo los dos teléfonos aprobados a mano en la consola.
+    function miembro() {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/pareja/miembros)
+        && request.auth.uid in get(/databases/$(database)/documents/pareja/miembros).data.uids;
+    }
+
+    // Ningún teléfono puede agregarse a sí mismo.
+    match /pareja/miembros {
+      allow get: if miembro();
+      allow write: if false;
+    }
+
+    // Pedir entrar: cada teléfono solo ve y escribe su propia solicitud.
+    match /solicitudes/{uid} {
+      allow get, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['nombre', 'codigo'])
+        && request.resource.data.nombre is string && request.resource.data.nombre.size() <= 24
+        && request.resource.data.codigo is string && request.resource.data.codigo.size() == 4;
+    }
+
+    // Agua del día: nada más que esto.
+    match /agua/{uid} {
+      allow get: if miembro();
+      allow delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if miembro() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['nombre', 'ml', 'meta', 'racha', 'dia'])
+        && request.resource.data.nombre is string && request.resource.data.nombre.size() <= 24
+        && request.resource.data.ml is int && request.resource.data.meta is int
+        && request.resource.data.racha is int
+        && request.resource.data.dia is string && request.resource.data.dia.size() == 10;
+    }
+  }
+}
