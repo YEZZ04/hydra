@@ -24,6 +24,16 @@ service cloud.firestore {
         && request.resource.data.codigo is string && request.resource.data.codigo.size() == 4;
     }
 
+    // Copia de seguridad. El nombre del documento es el código que elige cada uno (puede ser corto):
+    // solo un teléfono aprobado puede leerla o escribirla, y no se pueden listar.
+    match /respaldos/{codigo} {
+      allow get: if miembro();
+      allow create, update: if miembro() && codigo.size() >= 4 && codigo.size() <= 12
+        && request.resource.data.keys().hasOnly(['nombre', 'datos'])
+        && request.resource.data.nombre is string && request.resource.data.nombre.size() <= 24
+        && request.resource.data.datos is string && request.resource.data.datos.size() < 200000;
+    }
+
     // Agua del día: nada más que esto.
     match /agua/{uid} {
       allow get: if miembro();

@@ -29,6 +29,7 @@ final class Avisos {
     static final String DISPARAR = "app.hydra.agua.DISPARAR";
     static final String TOMAR = "app.hydra.agua.TOMAR";
     static final String LUEGO = "app.hydra.agua.LUEGO";
+    static final String EXTRA = "app.hydra.agua.EXTRA";
     static final String VASOS = "vasos";
 
     private static final int VASO_ML = 200;
@@ -36,6 +37,7 @@ final class Avisos {
     private static final int MAX_ALARMAS = 60;
     private static final int COD_LUEGO = 1000;
     private static final long ESPERA = 15 * 60000L;
+    private static final int COD_EXTRA = 1001;
 
     // Las mismas frases están en app.js.
     private static final String[] FRASES = {
@@ -115,10 +117,11 @@ final class Avisos {
     }
 
     /** Guarda lo que manda la app y deja puestas las alarmas. */
-    static synchronized void programar(Context c, String tiempos, String dia, int ml, int meta, int metaBase, String canal, String genero) {
+    static synchronized void programar(Context c, String tiempos, String dia, int ml, int meta, int metaBase, String canal, String genero, int desde, int hasta) {
         prefs(c).edit()
             .putString("tiempos", tiempos).putString("dia", dia).putInt("ml", ml)
             .putInt("meta", meta).putInt("metaBase", metaBase).putString("canal", canal).putString("genero", genero)
+            .putInt("desde", desde).putInt("hasta", hasta)
             .apply();
         ponerAlarmas(c);
         pintarWidgets(c);
@@ -136,12 +139,16 @@ final class Avisos {
         if (luego > ahora) alarma(c, am, COD_LUEGO, luego);
         if (tiempos.length == 0) {
             am.cancel(difusion(c, DISPARAR, COD_LUEGO, 0));
+            am.cancel(difusion(c, EXTRA, COD_EXTRA, 0));
             prefs(c).edit().remove("luego").apply();
         }
     }
 
     private static void alarma(Context c, AlarmManager am, int codigo, long cuando) {
-        PendingIntent pi = difusion(c, DISPARAR, codigo, 0);
+        alarma(c, am, difusion(c, DISPARAR, codigo, 0), cuando);
+    }
+
+    private static void alarma(Context c, AlarmManager am, PendingIntent pi, long cuando) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || am.canScheduleExactAlarms()) {
             am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, cuando, pi);
         } else {
@@ -168,6 +175,33 @@ final class Avisos {
             return new JSONArray(prefs(c).getString("registros", "[]"));
         } catch (JSONException e) {
             return new JSONArray();
+        }
+    }
+
+    /** Atrasado: para esta hora faltan 300 ml o más del ritmo del día (como en app.js). */
+    static synchronized boolean atrasado(Context c) {
+        int desde = prefs(c).getInt("desde", 8 * 60);
+        int hasta = prefs(c).getInt("hasta", 22 * 60);
+        if (hasta <= desde) hasta += 24 * 60;
+        Calendar ahora = Calendar.getInstance();
+        int m = ahora.get(Calendar.HOUR_OF_DAY) * 60 + ahora.get(Calendar.MINUTE);
+        if (m < desde && m + 24 * 60 <= hasta) m += 24 * 60;
+        double parte = Math.max(0, Math.min(1, (m - desde) / (double) (hasta - desde)));
+        int[] h = hoy(c);
+        return h[1] * parte - h[0] >= 300;
+    }
+
+    /** Si va atrasado, pone un aviso más a mitad de camino del siguiente de hoy. */
+    static synchronized void adelantar(Context c) {
+        if (!atrasado(c)) return;
+        long ahora = System.currentTimeMillis();
+        for (long t : tiempos(c)) {
+            if (t <= ahora + 60000L) continue;
+            if (dia(ahora).equals(dia(t))) {
+                AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+                alarma(c, am, difusion(c, EXTRA, COD_EXTRA, 0), ahora + (t - ahora) / 2);
+            }
+            return;
         }
     }
 

@@ -315,3 +315,5 @@ h1 { margin: 0; font-family: var(--display); font-weight: 700; font-size: 34px; 
 .nube-nombre { height: 48px; border-radius: 16px; border: 1px solid rgba(255,255,255,.16); background: rgba(255,255,255,.06); color: var(--title); font-size: 17px; padding: 0 14px; }
 .nube-caja .nube-aviso { font-size: 13px; color: var(--accent); }
 .nube-caja .nube-aviso:empty { display: none; }
+.nube-clave { letter-spacing: 1.5px; user-select: text; }
+.nube-codigo { text-transform: uppercase; letter-spacing: 1.5px; text-align: center; }

@@ -34,7 +34,9 @@ public class HydraAvisosPlugin extends Plugin {
             call.getInt("meta", 2000),
             call.getInt("metaBase", 2000),
             call.getString("canal", "hydra-cristal-v1"),
-            call.getString("genero", ""));
+            call.getString("genero", ""),
+            call.getInt("desde", 8 * 60),
+            call.getInt("hasta", 22 * 60));
         call.resolve();
     }
 

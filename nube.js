@@ -14,6 +14,10 @@ const Nube = (() => {
 
   let sesion = null; // { token, vence }
   let datos = () => null;
+  let copia = () => null;
+  const LETRAS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const alAzar = (cuantas) => Array.from(crypto.getRandomValues(new Uint8Array(cuantas)), (b) => LETRAS[b % LETRAS.length]).join('');
+  const limpiar = (c) => String(c).toUpperCase().replace(/[^A-Z0-9]/g, '');
   let alCambiar = () => {};
   let espera;
   let cola = Promise.resolve();
@@ -78,6 +82,17 @@ const Nube = (() => {
         n.estado = 'unido';
         const d = datos();
         if (d) await doc(`agua/${n.uid}`, 'PATCH', { ...d, nombre: n.nombre });
+        // Copia de seguridad: solo se sube cuando algo cambió.
+        const c = copia();
+        if (c) {
+          n.recuperacion = n.recuperacion || alAzar(8);
+          const texto = JSON.stringify(c);
+          const marca = `${n.recuperacion}|${texto}`;
+          if (marca !== n.respaldado) {
+            await doc(`respaldos/${n.recuperacion}`, 'PATCH', { nombre: n.nombre, datos: texto });
+            n.respaldado = marca;
+          }
+        }
         const otro = miembros.find((u) => u !== n.uid);
         n.otro = null;
         if (otro) {
@@ -105,7 +120,40 @@ const Nube = (() => {
     get otro() { return n.otro || null; },
     get error() { return error; },
 
-    iniciar(obtenerDatos, repintar) { datos = obtenerDatos; alCambiar = repintar; },
+    get recuperacion() { return n.recuperacion || ''; },
+
+    iniciar(obtenerDatos, obtenerCopia, repintar) { datos = obtenerDatos; copia = obtenerCopia; alCambiar = repintar; },
+
+    // Trae la copia guardada con ese código (solo en un teléfono aprobado). null si no existe.
+    async recuperar(escrito) {
+      const codigo = limpiar(escrito);
+      if (codigo.length < 4 || codigo.length > 12) return null;
+      let r;
+      try { r = await doc(`respaldos/${codigo}`); } catch (e) { if (e.status === 404) return null; throw e; }
+      const guardado = JSON.parse(r.datos);
+      n.recuperacion = codigo;
+      n.nombre = r.nombre;
+      delete n.respaldado;
+      guardar();
+      return guardado;
+    },
+
+    // Cambia el código propio. Devuelve 'ok', 'corto' u 'ocupado'.
+    async cambiarCodigo(escrito) {
+      const codigo = limpiar(escrito);
+      if (codigo.length < 4 || codigo.length > 12) return 'corto';
+      try {
+        const otro = await doc(`respaldos/${codigo}`);
+        if (otro.nombre !== n.nombre) return 'ocupado';
+      } catch (e) {
+        if (e.status !== 404) throw e;
+      }
+      n.recuperacion = codigo;
+      delete n.respaldado;
+      guardar();
+      await enFila(ciclo);
+      return 'ok';
+    },
 
     // Varias llamadas seguidas se juntan en una sola.
     sincronizar(ms = 1200) {
@@ -117,8 +165,7 @@ const Nube = (() => {
     aceptar(nombre) {
       return enFila(async () => {
         n.nombre = nombre.trim().slice(0, 24);
-        const letras = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-        n.codigo = n.codigo || Array.from(crypto.getRandomValues(new Uint8Array(4)), (b) => letras[b % letras.length]).join('');
+        n.codigo = n.codigo || alAzar(4);
         try {
           await token();
           await doc(`solicitudes/${n.uid}`, 'PATCH', { nombre: n.nombre, codigo: n.codigo });

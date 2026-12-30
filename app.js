@@ -105,6 +105,28 @@ function nextReminder(now = new Date()) {
   return null;
 }
 
+// Avisos inteligentes: se va atrasado si, para esta hora, faltan 300 ml o más del ritmo del día.
+// El mismo cálculo está en android-app/java/app/hydra/agua/Avisos.java.
+function atrasado(ml, goal, ahora = new Date()) {
+  const desde = minutes(state.avisos.desde);
+  let hasta = minutes(state.avisos.hasta);
+  if (hasta <= desde) hasta += 24 * 60;
+  let m = ahora.getHours() * 60 + ahora.getMinutes();
+  if (m < desde && m + 24 * 60 <= hasta) m += 24 * 60;
+  return goal * clamp((m - desde) / (hasta - desde), 0, 1) - ml >= 300;
+}
+
+// Como nextReminder, pero con un aviso más a mitad del intervalo cuando se va atrasado.
+function proximoAviso(ahora = new Date()) {
+  const next = nextReminder(ahora);
+  if (!next) return null;
+  const antes = new Date(next - state.avisos.intervalo * 60000);
+  const medio = new Date(next - state.avisos.intervalo * 30000);
+  const t = today();
+  const entreAvisos = nextReminder(new Date(antes - 1000))?.getTime() === antes.getTime();
+  return medio > ahora && entreAvisos && dayKey(medio) === dayKey(ahora) && atrasado(t.ml, t.goal, ahora) ? medio : next;
+}
+
 const fechaDe = (key) => { const [y, m, d] = key.split('-').map(Number); return new Date(y, m - 1, d); };
 const hhmm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
 
@@ -259,6 +281,7 @@ const screens = {
       <h1>Hydra</h1>
       <p class="cover-text">Tomá agua al ritmo de tu cuerpo. Calculamos tu meta y te avisamos cuándo tomar.</p>
       <a class="primary" href="#/meta">Comenzar ${svg(16, PATHS.arrow, { width: 2.2 })}</a>
+      <button type="button" class="nube-boton" data-action="recuperarAbrir">Tengo un código de recuperación</button>
     </div>
   </div>`,
 
@@ -311,6 +334,8 @@ const screens = {
       </div>` : ''}
       <button type="button" class="primary${bloqueado ? ' disabled' : ''}" data-save ${bloqueado ? 'disabled' : 'data-action="guardar"'}>${bloqueado ? 'Aceptá el aviso para guardar' : 'Guardar y empezar'}</button>
       ${propia ? '' : '<p class="disclaimer">Es una estimación orientativa. Si tenés una condición médica, consultá a tu médico.</p>'}
+      ${Nube.recuperacion ? `<div class="glass card nube"><div class="nube-texto"><small>Tu código de recuperación · anotalo</small><b class="nube-clave">${escapar(Nube.recuperacion)}</b></div><button type="button" class="nube-boton" data-action="codigoAbrir">Cambiar</button></div>` : ''}
+      <button type="button" class="nube-boton" data-action="recuperarAbrir">Recuperar datos con un código</button>
     </div>
   </div>`;
   },
@@ -319,7 +344,7 @@ const screens = {
     const t = today();
     const pct = Math.min(1, t.ml / t.goal);
     const falta = Math.max(0, t.goal - t.ml);
-    const next = nextReminder();
+    const next = proximoAviso();
     const a = state.avisos;
     const n = streak();
     // Al entrar, el anillo y la cifra parten de cero y se llenan (ver paintHoy).
@@ -397,6 +422,7 @@ const screens = {
           ${time('desde', 'Desde')}
           ${time('hasta', 'Hasta')}
         </div>
+        <small class="inset" style="color:var(--muted)">Si vas atrasado, te avisa más seguido.</small>
         <small class="inset" data-cubren style="color:var(--muted)">${avisoCorto()}</small>
       </div>
       <div class="glass card">
@@ -550,14 +576,17 @@ function nubeTarjeta() {
 function paintNube() {
   const hueco = q('#view [data-nube]');
   if (hueco) hueco.innerHTML = nubeTarjeta();
+  // La hoja de recuperar avanza sola cuando aprueban el teléfono.
+  const rec = q('.recuperar[data-estado]');
+  if (rec && rec.dataset.estado !== (Nube.estado || '')) abrirRecuperar();
   const preguntar = state.ready && Nube.estado === undefined && route() === 'hoy';
-  let hoja = q('.nube-hoja');
+  let hoja = q('.nube-hoja:not(.recuperar)');
   if (!preguntar) { hoja?.remove(); return; }
-  if (hoja) return;
+  if (hoja || q('.recuperar')) return;
   app.insertAdjacentHTML('beforeend', `<div class="nube-hoja" role="dialog" aria-modal="true" aria-labelledby="nube-titulo">
     <div class="glass card nube-caja">
       <h2 id="nube-titulo">¿Deseas conectar tus datos al servidor?</h2>
-      <p>Pon tu nombre para estar más conectados y compartir tu agua.</p>
+      <p>Pon tu nombre para estar más conectados y compartir tu agua. Se guarda una copia de tu progreso.</p>
       <input class="nube-nombre" data-nombre maxlength="24" placeholder="Tu nombre" aria-label="Tu nombre" value="${escapar(Nube.nombre)}">
       <p class="nube-aviso" data-nube-aviso></p>
       <button type="button" class="primary" data-action="nubeAceptar">Aceptar</button>
@@ -571,6 +600,56 @@ function datosParaCompartir() {
   return { ml: t.ml, meta: t.goal, racha: streak(), dia: dayKey(new Date()) };
 }
 
+/* ---------- Copia de seguridad ---------- */
+
+function datosParaRespaldar() {
+  if (!state.ready) return null;
+  const { profile, ready, days, avisos } = state;
+  return { profile, ready, days, avisos };
+}
+
+// Suma la copia a lo que haya en el teléfono; de cada día queda el que tenga más agua.
+function restaurar(copia) {
+  const days = { ...copia.days };
+  Object.entries(state.days).forEach(([k, d]) => { if (!days[k] || d.ml > days[k].ml) days[k] = d; });
+  state = {
+    profile: { ...DEFAULTS.profile, ...copia.profile },
+    ready: !!copia.ready,
+    days,
+    avisos: { ...DEFAULTS.avisos, ...copia.avisos }
+  };
+  draft = null;
+  save();
+}
+
+function hojaRecuperar(titulo, cuerpo, extra = '') {
+  q('.nube-hoja')?.remove();
+  app.insertAdjacentHTML('beforeend', `<div class="nube-hoja recuperar" ${extra} role="dialog" aria-modal="true" aria-labelledby="rec-titulo">
+    <div class="glass card nube-caja">
+      <h2 id="rec-titulo">${titulo}</h2>
+      ${cuerpo}
+      <p class="nube-aviso" data-rec-aviso></p>
+      <button type="button" class="nube-boton" data-action="recuperarNo">Cerrar</button>
+    </div></div>`);
+}
+
+const campoCodigo = '<input class="nube-nombre nube-codigo" data-codigo maxlength="12" autocapitalize="characters" autocomplete="off" aria-label="Código">';
+
+// Recuperar pide primero que el teléfono esté aprobado; después, el código.
+function abrirRecuperar() {
+  const e = Nube.estado;
+  const extra = `data-estado="${e || ''}"`;
+  if (e === 'unido') {
+    hojaRecuperar('Recuperar mis datos', `<p>Escribí tu código de recuperación.</p>${campoCodigo}
+      <button type="button" class="primary" data-action="recuperarYa">Recuperar</button>`, extra);
+  } else if (e === 'solicitado') {
+    hojaRecuperar(`Tu código: ${escapar(Nube.codigo)}`, '<p>Falta que aprueben este teléfono. Cuando esté, vas a poder escribir tu código de recuperación.</p>', extra);
+  } else {
+    hojaRecuperar('Recuperar mis datos', `<p>Primero hay que aprobar este teléfono. Escribí tu nombre.</p>
+      <input class="nube-nombre" data-nombre maxlength="24" placeholder="Tu nombre" aria-label="Tu nombre" value="${escapar(Nube.nombre)}">
+      <button type="button" class="primary" data-action="nubeAceptar">Pedir aprobación</button>`, extra);
+  }
+}
 /* ---------- Movimiento ---------- */
 
 const app = document.getElementById('app');
@@ -763,19 +842,51 @@ const actions = {
   probar: (v, b) => { bump(b, 'pop'); if (native) testNative(); else remind(); return false; },
   nubeAceptar: (v, b) => {
     const nombre = q('[data-nombre]').value.trim();
-    const aviso = q('[data-nube-aviso]');
+    const aviso = q('[data-nube-aviso]') || q('[data-rec-aviso]');
     if (!nombre) { aviso.textContent = 'Escribí tu nombre para que te reconozca.'; return false; }
     b.disabled = true;
     aviso.textContent = 'Conectando…';
     Nube.aceptar(nombre).then(() => {
       if (Nube.estado !== undefined) return;
       b.disabled = false;
-      const a = q('[data-nube-aviso]');
+      const a = q('[data-nube-aviso]') || q('[data-rec-aviso]');
       if (a) a.textContent = 'No se pudo conectar. Revisá internet y probá de nuevo.';
     });
     return false;
   },
   nubeNo: () => { Nube.ahoraNo(); return false; },
+  recuperarAbrir: () => { abrirRecuperar(); return false; },
+  recuperarNo: () => { q('.recuperar').remove(); paintNube(); return false; },
+  recuperarYa: (v, b) => {
+    const aviso = q('[data-rec-aviso]');
+    b.disabled = true;
+    aviso.textContent = 'Buscando…';
+    Nube.recuperar(q('[data-codigo]').value).then((copia) => {
+      if (!copia) { b.disabled = false; aviso.textContent = 'Ese código no existe. Revisalo.'; return; }
+      draft = null;
+      restaurar(copia);
+      q('.recuperar')?.remove();
+      if (route() === 'hoy') render({ keep: false, animate: true }); else location.hash = '#/hoy';
+      schedule();
+    }).catch(() => { b.disabled = false; aviso.textContent = 'No se pudo conectar. Revisá internet.'; });
+    return false;
+  },
+  codigoAbrir: () => {
+    hojaRecuperar('Mi código de recuperación', `<p>Elegí uno que recuerdes, de 4 a 12 letras o números.</p>${campoCodigo}
+      <button type="button" class="primary" data-action="codigoGuardar">Guardar código</button>`);
+    return false;
+  },
+  codigoGuardar: (v, b) => {
+    const aviso = q('[data-rec-aviso]');
+    b.disabled = true;
+    aviso.textContent = 'Guardando…';
+    Nube.cambiarCodigo(q('[data-codigo]').value).then((r) => {
+      if (r !== 'ok') { b.disabled = false; aviso.textContent = r === 'corto' ? 'Tiene que tener de 4 a 12 letras o números.' : 'Ese código ya está en uso.'; return; }
+      q('.recuperar')?.remove();
+      render();
+    }).catch(() => { b.disabled = false; aviso.textContent = 'No se pudo guardar. Revisá internet.'; });
+    return false;
+  },
   nubeAbrir: () => { Nube.volverAPreguntar(); return false; },
   nubeDejar: () => {
     if (!confirmarDejar) {
@@ -1074,7 +1185,7 @@ async function programarNativo() {
       tiempos.push(from.getTime());
     }
     const t = today();
-    await HA.programar({ tiempos: tiempos.join(','), dia: dayKey(new Date()), ml: t.ml, meta: state.ready ? t.goal : 0, metaBase: state.ready ? goalOf(state.profile) : 0, canal: canalActual(), genero: state.profile.genero });
+    await HA.programar({ tiempos: tiempos.join(','), dia: dayKey(new Date()), ml: t.ml, meta: state.ready ? t.goal : 0, metaBase: state.ready ? goalOf(state.profile) : 0, canal: canalActual(), genero: state.profile.genero, desde: minutes(state.avisos.desde), hasta: minutes(state.avisos.hasta) });
   } catch (err) { console.warn('No se pudieron programar los avisos', err); }
 }
 
@@ -1097,7 +1208,7 @@ function schedule() {
   Nube.sincronizar(); // cada cambio de agua o de meta también llega al otro teléfono
   if (native){ scheduleNative(); return; }
   clearTimeout(timer);
-  const next = nextReminder();
+  const next = proximoAviso();
   if (!next || !state.ready) return;
   timer = setTimeout(() => {
     // Si el equipo estuvo suspendido, no dispara un aviso atrasado.
@@ -1111,9 +1222,9 @@ const hoyGuardado = state.days[dayKey(new Date())];
 if (state.ready && hoyGuardado) { hoyGuardado.goal = goalOf(state.profile); save(); }
 
 app.innerHTML = `<div id="view"></div>${tabs()}`;
-Nube.iniciar(datosParaCompartir, paintNube);
+Nube.iniciar(datosParaCompartir, datosParaRespaldar, paintNube);
 // Con la app a la vista, trae el agua del otro cada 30 segundos.
-setInterval(() => { if (!document.hidden && route() === 'hoy') Nube.sincronizar(0); }, 30000);
+setInterval(() => { if (!document.hidden && (route() === 'hoy' || q('.recuperar'))) Nube.sincronizar(0); }, 15000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) Nube.sincronizar(0); });
 initPager();
 document.fonts?.ready.then(() => placePills(q('#view'))); // con la fuente cargada cambian los anchos
