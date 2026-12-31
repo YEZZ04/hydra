@@ -402,3 +402,9 @@ h1 { margin: 0; font-family: var(--display); font-weight: 700; font-size: 34px; 
 .pellizco small { display: block; font-size: 12px; opacity: .7; }
 .pellizco::before { content: '♥'; margin-right: 8px; display: inline-block; animation: pop 1s ease-in-out 3; }
 [data-racha] .note { text-shadow: 0 1px 8px #06293a, 0 0 4px #06293a; }
+
+/* Fondo de noche: quieto mientras la pantalla se desliza. */
+.screen { container-type: size; }
+.fondo { position: sticky; top: 0; height: 0; }
+.fondo .backdrop { height: 100vh; height: 100cqh; }
+.screen .glow { display: none; }

@@ -395,18 +395,20 @@ function oceano() {
   </svg>`;
 }
 
-// Fondo de las pantallas: el mismo mar, más hondo para que se lea bien, con ballenitas.
+// Fondo de las pantallas: mar de noche, con luna, estrellas, ballenas y corazones.
+// El envoltorio se queda pegado arriba para que el fondo no se corte al deslizar.
+const ESTRELLAS = [...Array(70)].map((_, i) => `<circle cx="${(i * 97 + 31) % 390}" cy="${(i * 211 + 57) % 844}" r="${i % 7 ? 0.9 : 1.8}" fill="#e8f6ff" opacity="${(0.25 + (i % 4) * 0.14).toFixed(2)}"/>`).join('');
 function mar() {
-  return `<svg class="backdrop" aria-hidden="true" viewBox="0 0 390 844" preserveAspectRatio="xMidYMax slice">
-    ${agua('#12586b', '#0b4154', '#06293a', .13, 'mar-fondo')}
-    <g class="ronda ronda-fondo">
-    ${tiburon(268, 676, 62, .46)}
-    ${tiburon(132, 752, 242, .46)}
-    </g>
-    ${ballena(20, 652, .2, { op: .75, giro: -8 })}
-    ${ballena(318, 776, .2, { op: .8, derecha: true })}
-    ${garabatos([['corazon', 200, 712, 1.6], ['corazon', 74, 700], ['corazon', 344, 640, .9], ['destello', 362, 704, .7], ['cruz', 90, 682], ['espiral', 214, 650, .7]])}
-  </svg>`;
+  return `<div class="fondo" aria-hidden="true"><svg class="backdrop" viewBox="0 0 390 844" preserveAspectRatio="xMidYMid slice">
+    <defs><linearGradient id="mar-noche" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1a1f55"/><stop offset=".55" stop-color="#0c1334"/><stop offset="1" stop-color="#060a1c"/></linearGradient>
+    <radialGradient id="mar-luna"><stop offset="0" stop-color="#cfe3ff" stop-opacity=".35"/><stop offset="1" stop-color="#cfe3ff" stop-opacity="0"/></radialGradient></defs>
+    <rect width="390" height="844" fill="url(#mar-noche)"/><circle cx="330" cy="60" r="190" fill="url(#mar-luna)"/>
+    ${ESTRELLAS}
+    ${tiburon(292, 640, 58, .9)}
+    ${ballena(215, 34, .32, { color: '#4b63c9', giro: -10 })}
+    ${ballena(44, 690, .3, { color: '#4b63c9', op: .9 })}
+    ${garabatos([['corazon', 300, 46, 1.5], ['corazon', 60, 520, 1.1], ['corazon', 196, 720, 2], ['destello', 356, 200], ['destello', 40, 330, .8], ['cruz', 300, 110]])}
+  </svg></div>`;
 }
 const glow = (style, color, alpha, stop = 62) =>
   `<div class="glow" aria-hidden="true" style="${style};background:radial-gradient(circle,rgba(${color},${alpha}),rgba(${color},0) ${stop}%)"></div>`;
@@ -679,6 +681,7 @@ const screens = {
     return `<div class="screen">
     ${glow('width:460px;height:460px;left:-150px;top:-60px', '56,189,248', .26)}
     ${glow('width:360px;height:360px;right:-160px;top:380px', '252,211,77', .08)}
+    ${mar()}
     <div class="content with-nav">
       <h1>Logros</h1>
       <div class="glass card-lg rank-card">
