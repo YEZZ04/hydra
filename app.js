@@ -784,8 +784,8 @@ function datosParaCompartir() {
 
 /* ---------- Racha de dos ---------- */
 
-// En la racha de dos cada uno tiene que tomar el 70 % de su propia meta.
-const RACHA_DUO = 0.7;
+// En la racha de dos cada uno tiene que tomar el 60 % de su propia meta.
+const RACHA_DUO = 0.6;
 const metDuo = (key) => !!state.days[key] && state.days[key].ml >= state.days[key].goal * RACHA_DUO;
 
 // Días seguidos en que llegaron los dos. Hoy suma solo si ya llegaron los dos.
@@ -835,7 +835,7 @@ function rachaContenido() {
         <g fill="#2a63ad" stroke="#d8ecff" stroke-width="2.4" stroke-linejoin="round">${BALLENA}</g>${garabatos([['destello', 214, 76, 1.4], ['cruz', 2, 96, 1.4], ['burbujas', 200, -8, 1.3]])}
       </svg>
       <b>${n}</b><small>${n === 1 ? 'día' : 'días'} juntos</small>
-      <small>El día cuenta cuando cada uno toma el 70 % de su meta.</small>
+      <small>El día cuenta cuando cada uno toma el 60 % de su meta.</small>
       ${escudos(juntos)}
     </div>
     <div class="glass card">${fila('Vos', yo.ml, yo.goal)}${o.dia === hoy ? fila(nombre, o.ml, o.meta) : `<p class="note">${nombre} todavía no registró agua hoy.</p>`}</div>
@@ -913,7 +913,7 @@ const NOTA_POLITICAS = '<p class="nube-nota">Tu agua y tu racha se comparten. <b
 const POLITICA = [
   ['Qué es Hydra', 'Una aplicación personal para tomar agua, sin fines de lucro. No tiene publicidad y tus datos no se venden.'],
   ['Es voluntario', 'Podés tocar «Ahora no» y usar Hydra igual: en ese caso tus datos quedan solo en tu teléfono.'],
-  ['Qué ve la otra persona', 'Si aceptás, la persona con la que compartís la racha ve tu nombre, el agua que tomaste hoy, tu meta, tu racha, los días en que tomaste al menos el 70 % de tu meta y los pellizcos que le mandes, con su mensaje. Para avisarle también ve un identificador técnico de tu teléfono para notificaciones.'],
+  ['Qué ve la otra persona', 'Si aceptás, la persona con la que compartís la racha ve tu nombre, el agua que tomaste hoy, tu meta, tu racha, los días en que tomaste al menos el 60 % de tu meta y los pellizcos que le mandes, con su mensaje. Para avisarle también ve un identificador técnico de tu teléfono para notificaciones.'],
   ['Copia de seguridad', 'También se guardan tu peso, altura, edad y género, tu historial de agua y tus horarios de avisos, para recuperarlos con tu código. La otra persona no los ve en la app.'],
   ['Quién administra los datos', 'La racha se arma con un código y es solo de dos teléfonos. La persona que administra Hydra puede ver todo lo guardado, incluida la copia de seguridad, y cambiar qué teléfonos participan.'],
   ['Dónde se guardan', 'Lo que anotás desde la notificación o el widget se sube aunque Hydra esté cerrada. Se guarda en un proyecto privado de la aplicación en Google Firebase, en servidores de Estados Unidos. Los pellizcos se entregan con el servicio de notificaciones de Google, a través de un envío alojado en la cuenta de quien administra Hydra. Google puede registrar datos técnicos, como la dirección IP. No se recoge tu ubicación. Para avisarte de versiones nuevas, la app de Android consulta la página de descargas en GitHub, que puede registrar tu dirección IP.'],
