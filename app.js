@@ -725,19 +725,19 @@ const screens = {
 /* ---------- Compartir con tu pareja ---------- */
 
 const escapar = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-let confirmarDejar = false;
+let dejando = false;
 
 function nubeTarjeta() {
   const e = Nube.estado;
   const fila = (titulo, detalle, extra = '') => `<div class="glass card nube"><div class="nube-texto"><b>${titulo}</b><small>${detalle}</small></div>${extra}</div>`;
   const boton = (accion, texto) => `<button type="button" class="nube-boton" data-action="${accion}">${texto}</button>`;
-  if (e === 'no') return fila('Racha compartida', 'Ahora no estás compartiendo', boton('nubeAbrir', 'Conectar'));
+  // Toda la tarjeta lleva a la pestaña Racha, haya o no con quién compartir.
+  const irse = (html) => html.replace('class="glass card nube"', 'class="glass card nube" data-action="irRacha"');
+  if (e === 'no') return irse(fila('Racha compartida', 'Ahora no estás compartiendo', boton('nubeAbrir', 'Conectar')));
   if (e === 'solicitado') {
-    return fila(`Tu código: ${escapar(Nube.codigo)}`, Nube.error ? 'Sin conexión, reintenta solo' : 'Pasáselo a tu compañero o escribí el suyo en Racha', boton('rachaUnirme', 'Conectar'));
+    return irse(fila(`Tu código: ${escapar(Nube.codigo)}`, Nube.error ? 'Sin conexión, reintenta solo' : 'Pasáselo a tu compañero o escribí el suyo en Racha', boton('rachaUnirme', 'Conectar')));
   }
   if (e !== 'unido') return '';
-  // Toda la tarjeta lleva a la pestaña Racha.
-  const irse = (html) => html.replace('class="glass card nube"', 'class="glass card nube" data-action="irRacha"');
   const ver = boton('irRacha', 'Ver racha');
   const o = Nube.otro;
   if (!o) return irse(fila('Conectado', Nube.error ? 'Sin conexión, reintenta solo' : 'Todavía no hay datos de tu compañero de racha', ver));
@@ -803,14 +803,14 @@ function rachaContenido() {
       `<input class="nube-nombre nube-codigo" data-invitacion maxlength="6" autocapitalize="characters" autocomplete="off" placeholder="SU CÓDIGO" aria-label="Código de la otra persona">
       <p class="nube-aviso" data-inv-aviso></p>
       <button type="button" class="primary" data-action="conectarCodigo">Conectar</button>
-      <button type="button" class="nube-boton" data-action="nubeDejar">${confirmarDejar ? '¿Seguro?' : 'Cancelar'}</button>`);
+      <button type="button" class="nube-boton" data-action="nubeDejar">Cancelar</button>`);
   }
   if (e !== 'unido') {
     return tarjeta('Todavía no tenés racha compartida', 'Cómo se arma: cada uno escribe su nombre y toca «Aceptar», y le sale un código. Uno escribe el código del otro y quedan conectados.',
       `<button type="button" class="primary" data-action="rachaUnirme">Unirme</button>`);
   }
   const o = Nube.otro;
-  const dejar = `<button type="button" class="nube-boton" data-action="nubeDejar">${confirmarDejar ? '¿Terminar para los dos?' : 'Terminar la racha'}</button>`;
+  const dejar = `<button type="button" class="nube-boton" data-action="dejarAbrir">Terminar la racha</button>`;
   if (!o) return tarjeta('Falta tu compañero', 'Cuando la otra persona abra Hydra, aparece acá.', dejar);
   const nombre = escapar(o.nombre || 'Tu compañero');
   const suyos = (o.logrados || '').split(',').filter(Boolean);
@@ -818,10 +818,13 @@ function rachaContenido() {
   const n = juntos.n;
   const hoy = dayKey(new Date());
   const yo = today();
-  const fila = (quien, ml, meta) => {
+  // Una cápsula de agua por persona; la línea punteada es lo que pide el día.
+  const ola = (clase) => `<svg class="${clase}" viewBox="0 0 720 14" preserveAspectRatio="none"><path d="M0 7${'q30-10 60 0t60 0'.repeat(6)}V14H0Z"/></svg>`;
+  const vaso = (quien, ml, meta, sinDatos) => {
     const pct = meta ? Math.round((ml / meta) * 100) : 0;
-    return `<div class="racha-fila"><span>${quien}</span><b>${pct} %</b><small>${fmt(ml)} de ${fmt(meta)} ml</small>
-      <div class="racha-barra"><div style="width:${Math.min(100, pct)}%"></div></div></div>`;
+    return `<figure><div class="vaso">${pct ? `<div class="agua" style="height:calc(${Math.min(100, pct)}% + 120px)">${ola('atras')}${ola('')}<i></i><i></i><i></i></div>` : ''}
+      <span class="linea" style="bottom:${RACHA_DUO * 100}%"></span><b>${quien}</b><small>${pct} %</small></div>
+      <figcaption>${sinDatos ? 'Sin agua hoy' : `${fmt(ml)} de ${fmt(meta)} ml`}</figcaption></figure>`;
   };
   const semana = [...Array(7)].map((_, i) => {
     const d = addDays(new Date(), i - 6);
@@ -829,7 +832,11 @@ function rachaContenido() {
     const cuantos = (metDuo(k) ? 1 : 0) + (suyos.includes(k) ? 1 : 0);
     return `<span class="racha-dia d${cuantos}" aria-label="${k}: ${cuantos} de 2">${'DLMMJVS'[d.getDay()]}</span>`;
   }).join('');
-  return `<div class="glass card racha-grande">
+  const cortada = rachaCortada(n, suyos)
+    ? `<div class="glass card racha-aviso"><b>Se cortó la racha</b><p>Ya no quedaban protectores. La nueva es con ${nombre} y le llega un pellizco.</p>
+      <button type="button" class="primary" data-action="rachaNueva">Empezar nueva racha</button></div>`
+    : '';
+  return `${cortada}<div class="glass card racha-grande">
       <svg width="170" height="96" viewBox="-20 -24 250 140">
         <path d="M108 108 C 40 70 52 -6 108 30 C 164 -6 176 70 108 108 Z" fill="none" stroke="#a9d4ff" stroke-width="9" stroke-linecap="round" stroke-dasharray="70 4" opacity=".55"/>
         <g fill="#2a63ad" stroke="#d8ecff" stroke-width="2.4" stroke-linejoin="round">${BALLENA}</g>${garabatos([['destello', 214, 76, 1.4], ['cruz', 2, 96, 1.4], ['burbujas', 200, -8, 1.3]])}
@@ -838,7 +845,7 @@ function rachaContenido() {
       <small>El día cuenta cuando cada uno toma el 60 % de su meta.</small>
       ${escudos(juntos)}
     </div>
-    <div class="glass card">${fila('Vos', yo.ml, yo.goal)}${o.dia === hoy ? fila(nombre, o.ml, o.meta) : `<p class="note">${nombre} todavía no registró agua hoy.</p>`}</div>
+    <div class="glass card vasos">${vaso(escapar(Nube.nombre || 'Vos'), yo.ml, yo.goal)}${o.dia === hoy ? vaso(nombre, o.ml, o.meta) : vaso(nombre, 0, o.meta, true)}</div>
     <div class="glass card racha-semana">${semana}</div>
     <button type="button" class="primary" data-action="pellizcar">Pellizcar a ${nombre}</button>
     <p class="note" style="text-align:center" data-pellizco-aviso>${Nube.instantaneo ? 'Le llega como notificación, aunque tenga Hydra cerrada.' : 'Lo verá en cuanto abra Hydra.'}</p>
@@ -856,11 +863,55 @@ function historialPellizcos(nombre) {
     : '<p class="note">Todavía no hubo ninguno.</p>'}</div>`;
 }
 
+// El agua de las cápsulas sigue al teléfono como un líquido: tiene inercia, se pasa de largo,
+// vuelve a balancearse hasta calmarse, y se encrespa si se lo sacude.
+let giroActivo = false, giroMeta = 0, giro = 0, giroVel = 0, agite = 0, cuadro = 0, antes = 0;
+function moverAgua(t) {
+  const dt = Math.min(.033, (t - antes) / 1000 || .016);
+  antes = t;
+  giroVel += ((giroMeta - giro) * 42 - giroVel * 3.2) * dt; // resorte poco amortiguado
+  giro += giroVel * dt;
+  agite *= Math.exp(-1.6 * dt);
+  const alto = 1 + Math.min(2.2, agite + Math.abs(giroVel) / 45);
+  const vasos = document.querySelectorAll('.vasos');
+  vasos.forEach((v) => {
+    v.style.setProperty('--giro', `${giro.toFixed(2)}deg`);
+    v.style.setProperty('--oleaje', alto.toFixed(2));
+  });
+  const quieto = Math.abs(giroVel) < .2 && Math.abs(giroMeta - giro) < .2 && agite < .03;
+  cuadro = quieto || !vasos.length ? 0 : requestAnimationFrame(moverAgua);
+}
+function inclinarAgua(e) {
+  if (!document.querySelector('.vasos')) { removeEventListener('devicemotion', inclinarAgua); giroActivo = false; return; }
+  const g = e.accelerationIncludingGravity;
+  if (!g || g.x === null) return;
+  // Con el teléfono acostado no hay un "abajo" claro: el agua queda derecha.
+  giroMeta = Math.hypot(g.x, g.y) < 3 ? 0 : Math.max(-28, Math.min(28, Math.atan2(g.x, g.y) * 180 / Math.PI));
+  const a = e.acceleration;
+  if (a && a.x !== null) {
+    const fuerza = Math.hypot(a.x, a.y, a.z);
+    if (fuerza > 1.5) { agite = Math.min(2, agite + fuerza / 40); giroVel += a.x * 1.5; }
+  }
+  if (!cuadro && (Math.abs(giroMeta - giro) > .4 || agite > .05)) { antes = performance.now(); cuadro = requestAnimationFrame(moverAgua); }
+}
+function seguirInclinacion() {
+  if (giroActivo || !q('.vasos') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  giroActivo = true;
+  addEventListener('devicemotion', inclinarAgua);
+}
+
+// La racha se cortó (no quedaban protectores) y todavía no se empezó otra.
+function rachaCortada(n, suyos) {
+  const hoy = dayKey(new Date());
+  const ultimo = Object.keys(state.days).filter((k) => k < hoy && metDuo(k) && suyos.includes(k)).sort().pop();
+  return !n && ultimo && localStorage.getItem('hydra:rachaNueva') !== ultimo ? ultimo : '';
+}
 function paintRacha() {
   const hueco = q('[data-racha]');
   if (hueco) {
     const html = rachaContenido();
     if (hueco.dataset.html !== html) { hueco.innerHTML = html; hueco.dataset.html = html; }
+    seguirInclinacion();
   }
   const llegado = Nube.pellizcoNuevo();
   if (!llegado) return;
@@ -1296,15 +1347,34 @@ const actions = {
     });
     return false;
   },
-  nubeDejar: () => {
-    if (!confirmarDejar) {
-      confirmarDejar = true;
-      setTimeout(() => { confirmarDejar = false; paintNube(); }, 4000);
-    } else {
-      confirmarDejar = false;
-      Nube.dejar();
-    }
-    paintNube();
+  // Solo para retirar el código antes de tener compañero.
+  nubeDejar: () => { Nube.dejar(); return false; },
+  // Terminar una racha borra la de los dos: hay que escribirlo para confirmar.
+  dejarAbrir: () => {
+    hojaRecuperar('¿Terminar la racha?', `<p>Se termina para los dos y no se puede deshacer. Para confirmar, escribí TERMINAR.</p>
+      <input class="nube-nombre" data-terminar maxlength="10" autocapitalize="characters" autocomplete="off" aria-label="Escribí TERMINAR">
+      <button type="button" class="primary" data-action="recuperarNo">Seguir con la racha</button>
+      <button type="button" class="nube-boton peligro" data-action="dejarConfirmar">Terminar para los dos</button>`);
+    return false;
+  },
+  dejarConfirmar: () => {
+    if (q('[data-terminar]').value.trim().toUpperCase() !== 'TERMINAR') { q('[data-rec-aviso]').textContent = 'Escribí TERMINAR para confirmar.'; return false; }
+    if (dejando) return false;
+    dejando = true;
+    cerrarHoja(q('.recuperar'));
+    Nube.dejar().then(() => { dejando = false; paintNube(); });
+    return false;
+  },
+  rachaNueva: (v, b) => {
+    const suyos = (Nube.otro?.logrados || '').split(',');
+    const ultimo = rachaCortada(0, suyos);
+    b.disabled = true;
+    // El aviso se guarda solo si el pellizco salió; si no, el botón queda para reintentar.
+    Nube.pellizcar('¡Empecemos una racha nueva!').then((ok) => {
+      if (!ok) { b.disabled = false; b.textContent = 'Sin internet. Reintentar'; return; }
+      if (ultimo) localStorage.setItem('hydra:rachaNueva', ultimo);
+      paintRacha();
+    });
     return false;
   }
 };

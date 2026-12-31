@@ -369,12 +369,6 @@ h1 { margin: 0; font-family: var(--display); font-weight: 700; font-size: 34px; 
 .protectores .note { margin: 10px 0 0; }
 .inicial { flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: #06223a; font-size: 20px; font-weight: 700; }
 .perfil-texto { flex: 1; }
-.racha-fila { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 10px 16px; }
-.racha-fila span { font-weight: 600; color: var(--title); }
-.racha-fila b { color: var(--accent); }
-.racha-fila small { grid-column: 1 / -1; color: var(--muted); }
-.racha-barra { grid-column: 1 / -1; height: 8px; border-radius: 8px; background: rgba(125,211,252,.14); overflow: hidden; }
-.racha-barra div { height: 100%; border-radius: 8px; background: #38bdf8; transition: width .8s cubic-bezier(.22,1,.36,1); }
 .racha-semana { display: flex; justify-content: space-between; padding: 12px 16px; }
 .historial { padding: 14px 16px; }
 .historial ul { list-style: none; margin: 8px 0 0; padding: 0; max-height: 220px; overflow-y: auto; }
@@ -408,3 +402,24 @@ h1 { margin: 0; font-family: var(--display); font-weight: 700; font-size: 34px; 
 .fondo { position: sticky; top: 0; height: 0; }
 .fondo .backdrop { height: 100vh; height: 100cqh; }
 .screen .glow { display: none; }
+
+/* Racha de dos: las cápsulas de agua */
+.vasos { display: flex; justify-content: center; gap: 22px; padding: 18px 12px 14px; text-align: center; }
+.vasos figure { margin: 0; }
+.vasos figcaption { margin-top: 8px; font-size: 13px; color: var(--muted); }
+.vaso { position: relative; overflow: hidden; width: 124px; height: 196px; border-radius: 44px; border: 1.5px solid rgba(207,227,255,.55); background: rgba(255,255,255,.05); transform: translateZ(0); }
+.vaso .agua { position: absolute; left: -100%; right: -100%; bottom: -120px; background: #2ea8e6; transform-origin: 50% 0; transform: rotate(var(--giro, 0deg)); animation: llenar 1.6s cubic-bezier(.22,1,.36,1) both; }
+.vaso .agua svg { position: absolute; left: 0; bottom: calc(100% - 1px); width: 720px; height: 14px; fill: #2ea8e6; transform-origin: 50% 100%; scale: 1 var(--oleaje, 1); animation: ola 3.2s linear infinite; }
+.vaso .agua svg.atras { height: 19px; opacity: .5; animation: ola 5s linear infinite reverse; }
+.vaso .agua i { position: absolute; bottom: 124px; left: 41%; width: 6px; height: 6px; border-radius: 50%; background: rgba(255,255,255,.55); opacity: 0; animation: subir 3.6s ease-in infinite; }
+.vaso .agua i:nth-of-type(2) { left: 54%; animation-delay: 1.3s; }
+.vaso .agua i:nth-of-type(3) { left: 59%; width: 4px; height: 4px; animation-delay: 2.4s; }
+.vaso .linea { position: absolute; left: 8px; right: 8px; border-top: 1.5px dashed rgba(255,255,255,.65); }
+.vaso b, .vaso small { position: absolute; left: 8px; right: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #fff; text-shadow: 0 1px 6px rgba(4,20,45,.85); }
+.vaso b { bottom: 46px; font-size: 18px; line-height: 1.3; }
+.nube-boton.peligro { color: #fca5a5; }
+.vaso small { bottom: 26px; font-size: 13px; }
+@keyframes ola { to { transform: translateX(-120px); } }
+@keyframes llenar { from { height: 120px; } }
+@keyframes subir { 0% { transform: translateY(0); opacity: 0; } 20% { opacity: 1; } 100% { transform: translateY(-110px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .vaso .agua, .vaso .agua svg, .vaso .agua i { animation: none; } }
