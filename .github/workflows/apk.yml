@@ -39,6 +39,9 @@ jobs:
           mkdir -p android-app/www
           cp index.html styles.css app.js nube.js android-app/www/
           cp -r fonts icons android-app/www/
+          # La app necesita saber su versión para avisar cuando haya una más nueva.
+          sed -i "s/^let versionApp = '';/let versionApp = '${VERSION}';/" android-app/www/app.js
+          grep -q "^let versionApp = '${VERSION}';" android-app/www/app.js
 
       - name: Instalar dependencias
         working-directory: android-app

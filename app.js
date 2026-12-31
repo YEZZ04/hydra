@@ -88,6 +88,32 @@ async function prepararPush() {
   }
 }
 
+/* ---------- Versión nueva ---------- */
+
+// El número lo escribe el workflow al armar la APK; en la web queda vacío y no se revisa nada.
+let versionApp = '';
+let versionNueva = '';
+let versionMirada = 0;
+const APK_URL = 'https://github.com/YEZZ04/hydra/releases/latest/download/Hydra.apk';
+const esMasNueva = (a, b) => a.localeCompare(b, undefined, { numeric: true }) > 0;
+
+// Como mucho una consulta por hora; sin internet no pasa nada.
+async function mirarVersion() {
+  if (!versionApp || Date.now() - versionMirada < 3600000) return;
+  versionMirada = Date.now();
+  try {
+    const res = await fetch('https://api.github.com/repos/YEZZ04/hydra/releases/latest', { cache: 'no-store' });
+    if (!res.ok) return;
+    const ultima = String((await res.json()).tag_name || '').replace(/^v/, '');
+    if (!ultima || !esMasNueva(ultima, versionApp)) return;
+    versionNueva = ultima;
+    if (route() === 'hoy') render();
+  } catch (e) { console.warn('No se pudo buscar actualizaciones', e); }
+}
+const avisoVersion = () => (versionNueva
+  ? `<a class="version-nueva" href="${APK_URL}" target="_blank" rel="noopener">Hay una versión nueva<b>Actualizar</b></a>`
+  : '');
+
 /* ---------- Cálculos ---------- */
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -498,6 +524,7 @@ const screens = {
           <a class="icon-btn glass" href="#/avisos" aria-label="Avisos">${svg(18, PATHS.bell)}</a>
         </div>
       </div>
+      ${avisoVersion()}
       <div class="glass card-lg ring-card" data-ringcard>
         <div class="ring">
           <svg aria-hidden="true" width="200" height="200" viewBox="0 0 200 200">
@@ -886,7 +913,7 @@ const POLITICA = [
   ['Qué ve la otra persona', 'Si aceptás, la persona con la que compartís la racha ve tu nombre, el agua que tomaste hoy, tu meta, tu racha, los días en que tomaste al menos el 70 % de tu meta y los pellizcos que le mandes, con su mensaje. Para avisarle también ve un identificador técnico de tu teléfono para notificaciones.'],
   ['Copia de seguridad', 'También se guardan tu peso, altura, edad y género, tu historial de agua y tus horarios de avisos, para recuperarlos con tu código. La otra persona no los ve en la app.'],
   ['Quién administra los datos', 'La racha se arma con un código y es solo de dos teléfonos. La persona que administra Hydra puede ver todo lo guardado, incluida la copia de seguridad, y cambiar qué teléfonos participan.'],
-  ['Dónde se guardan', 'Lo que anotás desde la notificación o el widget se sube aunque Hydra esté cerrada. Se guarda en un proyecto privado de la aplicación en Google Firebase, en servidores de Estados Unidos. Los pellizcos se entregan con el servicio de notificaciones de Google, a través de un envío alojado en la cuenta de quien administra Hydra. Google puede registrar datos técnicos, como la dirección IP. No se recoge tu ubicación.'],
+  ['Dónde se guardan', 'Lo que anotás desde la notificación o el widget se sube aunque Hydra esté cerrada. Se guarda en un proyecto privado de la aplicación en Google Firebase, en servidores de Estados Unidos. Los pellizcos se entregan con el servicio de notificaciones de Google, a través de un envío alojado en la cuenta de quien administra Hydra. Google puede registrar datos técnicos, como la dirección IP. No se recoge tu ubicación. Para avisarte de versiones nuevas, la app de Android consulta la página de descargas en GitHub, que puede registrar tu dirección IP.'],
   ['Tu código de recuperación', 'Quien tenga tu código y un teléfono aprobado puede recuperar tu copia. No lo compartas.'],
   ['Cómo dejar de compartir', 'Tocá «Terminar la racha» al final de la pestaña Racha: se termina para los dos, se borra tu agua compartida y no se envía nada más. La copia de seguridad se conserva hasta que pidas borrarla.'],
   ['Borrar o consultar tus datos', 'Pedíselo a quien administra Hydra (quien te la instaló): puede mostrarte o borrar todo lo tuyo.']
@@ -1610,6 +1637,8 @@ document.fonts?.ready.then(() => placePills(q('#view'))); // con la fuente carga
 window.addEventListener('resize', () => placePills(q('#view')));
 render({ keep: false, animate: true });
 pedirPermisos();
+mirarVersion();
+document.addEventListener('visibilitychange', () => { if (!document.hidden) mirarVersion(); });
 if (native) {
   initNative().then(() => { render(); schedule(); });
   HA.addListener('registro', () => schedule()); // botón pulsado con la app abierta
