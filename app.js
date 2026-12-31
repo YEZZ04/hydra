@@ -833,7 +833,7 @@ function paintRacha() {
   const aviso = document.createElement('div');
   aviso.className = 'pellizco';
   aviso.setAttribute('role', 'status');
-  aviso.innerHTML = `<small>Hydra</small>${escapar(llegado.mensaje)}`;
+  aviso.innerHTML = `<small>${escapar(llegado.nombre)}</small>${escapar(llegado.mensaje)}`;
   app.append(aviso);
   navigator.vibrate?.([80, 60, 80]);
   setTimeout(() => aviso.remove(), 6000);
