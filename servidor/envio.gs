@@ -21,7 +21,6 @@ function doPost(e) {
 
     const destino = leer('agua/' + otro, credencial).token;
     if (!destino) return responder({ ok: false, motivo: 'sin-telefono' });
-    const nombre = (leer('agua/' + uid, credencial).nombre || {}).stringValue || 'Tu compañero';
 
     const r = UrlFetchApp.fetch('https://fcm.googleapis.com/v1/projects/' + PROYECTO + '/messages:send', {
       method: 'post',
@@ -30,7 +29,7 @@ function doPost(e) {
       muteHttpExceptions: true,
       payload: JSON.stringify({ message: {
         token: destino.stringValue,
-        notification: { title: nombre + ' te pellizcó 💙', body: String(pedido.mensaje || '¡Tomá agua!').slice(0, 80) },
+        notification: { title: 'Hydra', body: String(pedido.mensaje || '¡Tomá agua!').slice(0, 80) },
         android: { priority: 'HIGH', ttl: '86400s', notification: { channel_id: 'pellizcos', tag: 'pellizco' } }
       } })
     });

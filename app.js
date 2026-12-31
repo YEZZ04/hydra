@@ -100,9 +100,9 @@ const clamp = (n, min, max) => Math.min(max, Math.max(min, n));
 // Estimación orientativa (no es consejo médico), redondeada a 100 ml.
 // Base: la regla por peso que cita Omni Calculator (libras ÷ 2 = onzas líquidas al día),
 // es decir unos 32,6 ml por kilo. https://www.omnicalculator.com/health/water-intake
-// Hydra pide el 80 % de esa cifra, porque parte del agua del día viene de la comida.
+// Esa es la meta completa; para la racha alcanza con llegar al 80 % (ver RACHA_MIN).
 // Género, edad y altura son ajustes pequeños propios de Hydra, no de esa calculadora.
-const ML_POR_KG = 2.20462 / 2 * 29.5735 * 0.8;
+const ML_POR_KG = 2.20462 / 2 * 29.5735;
 const GENERO = { Hombre: 1, Mujer: 0.95, Otro: 0.975 };
 const porEdad = (edad) => (edad <= 55 ? 1 : edad <= 65 ? 0.92 : 0.87);
 const autoGoal = (p) => {
@@ -427,6 +427,7 @@ const screens = {
     ${mar()}
     <div class="content${state.ready ? ' with-nav' : ''}" style="gap:12px">
       <div style="display:flex;align-items:center;gap:12px;margin-bottom:4px">${backLink(state.ready ? 'hoy' : '')}<h1>Tu meta diaria</h1></div>
+      ${Nube.nombre ? `<div class="glass card nube"><div class="nube-texto"><small>Tu nombre en la racha</small><b>${escapar(Nube.nombre)}</b></div><button type="button" class="nube-boton" data-action="nombreAbrir">Cambiar</button></div>` : ''}
       <div class="glass card">
         ${field('peso', 'Peso', 'kg', 20, 300)}
         ${field('altura', 'Altura', 'cm', 80, 250)}
@@ -462,7 +463,6 @@ const screens = {
       </div>` : ''}
       <button type="button" class="primary${bloqueado ? ' disabled' : ''}" data-save ${bloqueado ? 'disabled' : 'data-action="guardar"'}>${bloqueado ? 'Aceptá el aviso para guardar' : 'Guardar y empezar'}</button>
       ${propia ? '' : '<p class="disclaimer">Es una estimación orientativa. Si tenés una condición médica, consultá a tu médico.</p>'}
-      ${Nube.nombre ? `<div class="glass card nube"><div class="nube-texto"><small>Tu nombre en la racha</small><b>${escapar(Nube.nombre)}</b></div><button type="button" class="nube-boton" data-action="nombreAbrir">Cambiar</button></div>` : ''}
       ${Nube.recuperacion ? `<div class="glass card nube"><div class="nube-texto"><small>Tu código de recuperación · anotalo</small><b class="nube-clave">${escapar(Nube.recuperacion)}</b></div><button type="button" class="nube-boton" data-action="codigoAbrir">Cambiar</button></div>` : ''}
       <button type="button" class="nube-boton" data-action="recuperarAbrir">Recuperar datos con un código</button>
       <button type="button" class="nube-boton" data-action="politicaAbrir">Políticas de uso</button>
@@ -808,6 +808,7 @@ function rachaContenido() {
     <button type="button" class="primary" data-action="pellizcar">Pellizcar a ${nombre}</button>
     <p class="note" style="text-align:center" data-pellizco-aviso>${Nube.instantaneo ? 'Le llega como notificación, aunque tenga Hydra cerrada.' : 'Lo verá en cuanto abra Hydra.'}</p>
     ${historialPellizcos(nombre)}
+    <button type="button" class="nube-boton" data-action="nombreAbrir">Cambiar mi nombre (${escapar(Nube.nombre)})</button>
     ${dejar}`;
 }
 
@@ -832,7 +833,7 @@ function paintRacha() {
   const aviso = document.createElement('div');
   aviso.className = 'pellizco';
   aviso.setAttribute('role', 'status');
-  aviso.textContent = `${llegado.nombre} te pellizcó: ${llegado.mensaje}`;
+  aviso.innerHTML = `<small>Hydra</small>${escapar(llegado.mensaje)}`;
   app.append(aviso);
   navigator.vibrate?.([80, 60, 80]);
   setTimeout(() => aviso.remove(), 6000);
@@ -1403,7 +1404,8 @@ function initPager() {
     if (!g || g.id !== e.pointerId || g.fin) return;
     if (!g.lock) {
       const ax = Math.abs(e.clientX - g.x), ay = Math.abs(e.clientY - g.y);
-      if (ax < 8 && ay < 8) return;
+      // Un toque con el dedo casi nunca queda quieto: hasta 18 px de costado sigue siendo un toque.
+      if (ax < 18 && ay < 10) return;
       if (ax <= ay * 1.3) { pager = null; return; } // gesto vertical: es scroll, no es nuestro
       g.lock = true; g.x0 = e.clientX; g.lx = e.clientX; g.lt = e.timeStamp;
       try { view.setPointerCapture(e.pointerId); } catch { /* sin captura el gesto sigue funcionando */ }

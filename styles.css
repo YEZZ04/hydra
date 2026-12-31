@@ -387,5 +387,6 @@ h1 { margin: 0; font-family: var(--display); font-weight: 700; font-size: 34px; 
 .burbuja, .corazon { position: absolute; z-index: 25; pointer-events: none; }
 .burbuja { border-radius: 50%; border: 1.5px solid rgba(224,246,255,.9); background: radial-gradient(circle at 32% 30%, rgba(255,255,255,.9), rgba(125,211,252,.25) 45%, transparent 70%); }
 .corazon { color: #7dd3fc; line-height: 1; text-shadow: 0 0 10px rgba(125,211,252,.7); }
+.pellizco small { display: block; font-size: 12px; opacity: .7; }
 .pellizco::before { content: '♥'; margin-right: 8px; display: inline-block; animation: pop 1s ease-in-out 3; }
 [data-racha] .note { text-shadow: 0 1px 8px #06293a, 0 0 4px #06293a; }
