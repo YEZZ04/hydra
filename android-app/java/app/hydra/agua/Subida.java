@@ -60,8 +60,8 @@ final class Subida {
         String mascara = "?updateMask.fieldPaths=ml&updateMask.fieldPaths=meta&updateMask.fieldPaths=dia";
         JSONObject previos = actual.optJSONObject("logrados");
         String logrados = previos == null ? "" : previos.optString("stringValue", "");
-        // La racha de dos cuenta el día con la mitad de la meta.
-        if (ml * 2 >= meta && !logrados.contains(dia) && logrados.length() < 1900) {
+        // La racha de dos cuenta el día con el 70 % de la meta.
+        if (ml * 10 >= meta * 7 && !logrados.contains(dia) && logrados.length() < 1900) {
             campos.put("logrados", new JSONObject().put("stringValue", logrados.isEmpty() ? dia : logrados + "," + dia));
             mascara += "&updateMask.fieldPaths=logrados";
         }

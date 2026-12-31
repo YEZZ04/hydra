@@ -147,9 +147,14 @@ function recorrerRacha(desde, cumplido) {
 const miRacha = () => recorrerRacha(Object.keys(state.days).sort()[0], met);
 const streak = () => miRacha().n;
 
-const textoProtectores = ({ cupo, quedan }) => (cupo
-  ? `🛡️ Protectores: ${quedan} de ${cupo} este mes`
-  : '🛡️ Con 10 días de racha ganás 3 protectores');
+// Un escudo por protector: lleno si queda, apagado si ya se usó, punteado si todavía no se ganó.
+function escudos({ n, cupo, quedan }) {
+  const fila = [...Array(cupo || 3)].map((_, i) => `<svg class="escudo${!cupo ? '' : i < quedan ? ' lleno' : ' usado'}" viewBox="0 0 24 28" aria-hidden="true"><path d="M12 2 21 5.5V13c0 6-4 10.5-9 13-5-2.5-9-7-9-13V5.5z"/></svg>`).join('');
+  const texto = cupo
+    ? `Te quedan ${quedan} de ${cupo} protectores este mes`
+    : `Te ${10 - n === 1 ? 'falta 1 día' : `faltan ${10 - n} días`} de racha para ganar 3 protectores`;
+  return `<div class="escudos"><div class="escudos-fila">${fila}</div><small>${texto}</small></div>`;
+}
 
 const minutes = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
 
@@ -427,7 +432,7 @@ const screens = {
     ${mar()}
     <div class="content${state.ready ? ' with-nav' : ''}" style="gap:12px">
       <div style="display:flex;align-items:center;gap:12px;margin-bottom:4px">${backLink(state.ready ? 'hoy' : '')}<h1>Tu meta diaria</h1></div>
-      ${Nube.nombre ? `<div class="glass card nube"><div class="nube-texto"><small>Tu nombre en la racha</small><b>${escapar(Nube.nombre)}</b></div><button type="button" class="nube-boton" data-action="nombreAbrir">Cambiar</button></div>` : ''}
+      ${state.ready ? `<div class="glass card nube"><span class="inicial" aria-hidden="true">${escapar((Nube.nombre || '?').slice(0, 1).toUpperCase())}</span><div class="nube-texto perfil-texto"><b>${escapar(Nube.nombre || 'Sin nombre')}</b><small>Tu nombre en la racha</small></div><button type="button" class="nube-boton" data-action="nombreAbrir">Cambiar</button></div>` : ''}
       <div class="glass card">
         ${field('peso', 'Peso', 'kg', 20, 300)}
         ${field('altura', 'Altura', 'cm', 80, 250)}
@@ -669,7 +674,7 @@ const screens = {
         <a href="#/calendario" class="cal-link">Ver calendario completo</a>
       </div>
       <div class="section">
-        <div class="glass card nube"><div class="nube-texto"><b>${textoProtectores(miRacha())}</b><small>Si un día no llegás, se usa uno solo y tu racha no se corta. 10 días: 3 · 20 días: 4 · 30 días: 5. Se renuevan cada mes.</small></div></div>
+<div class="glass card protectores">${escudos(miRacha())}<p class="note">Si un día no llegás, se usa uno solo y tu racha no se corta. Con 10 días de racha son 3 por mes, con 20 son 4 y con 30 son 5.</p></div>
         <span class="label inset">Rangos</span>
         <div class="glass card">${RANKS.map((r) => `<div class="rank">
           <div style="width:44px;height:44px;flex-shrink:0;opacity:${racha >= r.dias ? 1 : .4}">${rankArt(r, 44)}</div>
@@ -749,8 +754,8 @@ function datosParaCompartir() {
 
 /* ---------- Racha de dos ---------- */
 
-// En la racha de dos basta con que cada uno tome la mitad de su meta.
-const RACHA_DUO = 0.5;
+// En la racha de dos cada uno tiene que tomar el 70 % de su propia meta.
+const RACHA_DUO = 0.7;
 const metDuo = (key) => !!state.days[key] && state.days[key].ml >= state.days[key].goal * RACHA_DUO;
 
 // Días seguidos en que llegaron los dos. Hoy suma solo si ya llegaron los dos.
@@ -800,8 +805,8 @@ function rachaContenido() {
         <g fill="#2a63ad" stroke="#d8ecff" stroke-width="2.4" stroke-linejoin="round">${BALLENA}</g>${garabatos([['destello', 214, 76, 1.4], ['cruz', 2, 96, 1.4], ['burbujas', 200, -8, 1.3]])}
       </svg>
       <b>${n}</b><small>${n === 1 ? 'día' : 'días'} juntos</small>
-      <small>El día cuenta cuando cada uno toma la mitad de su meta.</small>
-      <small>${textoProtectores(juntos)}</small>
+      <small>El día cuenta cuando cada uno toma el 70 % de su meta.</small>
+      ${escudos(juntos)}
     </div>
     <div class="glass card">${fila('Vos', yo.ml, yo.goal)}${o.dia === hoy ? fila(nombre, o.ml, o.meta) : `<p class="note">${nombre} todavía no registró agua hoy.</p>`}</div>
     <div class="glass card racha-semana">${semana}</div>
@@ -878,7 +883,7 @@ const NOTA_POLITICAS = '<p class="nube-nota">Tu agua y tu racha se comparten. <b
 const POLITICA = [
   ['Qué es Hydra', 'Una aplicación personal para tomar agua, sin fines de lucro. No tiene publicidad y tus datos no se venden.'],
   ['Es voluntario', 'Podés tocar «Ahora no» y usar Hydra igual: en ese caso tus datos quedan solo en tu teléfono.'],
-  ['Qué ve la otra persona', 'Si aceptás, la persona con la que compartís la racha ve tu nombre, el agua que tomaste hoy, tu meta, tu racha, los días en que tomaste al menos la mitad de tu meta y los pellizcos que le mandes, con su mensaje. Para avisarle también ve un identificador técnico de tu teléfono para notificaciones.'],
+  ['Qué ve la otra persona', 'Si aceptás, la persona con la que compartís la racha ve tu nombre, el agua que tomaste hoy, tu meta, tu racha, los días en que tomaste al menos el 70 % de tu meta y los pellizcos que le mandes, con su mensaje. Para avisarle también ve un identificador técnico de tu teléfono para notificaciones.'],
   ['Copia de seguridad', 'También se guardan tu peso, altura, edad y género, tu historial de agua y tus horarios de avisos, para recuperarlos con tu código. La otra persona no los ve en la app.'],
   ['Quién administra los datos', 'La racha se arma con un código y es solo de dos teléfonos. La persona que administra Hydra puede ver todo lo guardado, incluida la copia de seguridad, y cambiar qué teléfonos participan.'],
   ['Dónde se guardan', 'Lo que anotás desde la notificación o el widget se sube aunque Hydra esté cerrada. Se guarda en un proyecto privado de la aplicación en Google Firebase, en servidores de Estados Unidos. Los pellizcos se entregan con el servicio de notificaciones de Google, a través de un envío alojado en la cuenta de quien administra Hydra. Google puede registrar datos técnicos, como la dirección IP. No se recoge tu ubicación.'],
