@@ -99,6 +99,7 @@ const esMasNueva = (a, b) => a.localeCompare(b, undefined, { numeric: true }) > 
 
 // Como mucho una consulta por hora; sin internet no pasa nada.
 async function mirarVersion() {
+  ofrecerVersion(); // si antes había otra hoja abierta, se ofrece ahora
   if (!versionApp || Date.now() - versionMirada < 3600000) return;
   versionMirada = Date.now();
   try {
@@ -108,11 +109,26 @@ async function mirarVersion() {
     if (!ultima || !esMasNueva(ultima, versionApp)) return;
     versionNueva = ultima;
     if (route() === 'hoy') render();
+    ofrecerVersion();
   } catch (e) { console.warn('No se pudo buscar actualizaciones', e); }
 }
 const avisoVersion = () => (versionNueva
   ? `<a class="version-nueva" href="${APK_URL}" target="_blank" rel="noopener">Hay una versión nueva<b>Actualizar</b></a>`
   : '');
+
+// Pregunta una vez por apertura; «Más tarde» deja solo el aviso discreto de Hoy.
+let versionOfrecida = '';
+function ofrecerVersion() {
+  if (!versionNueva || versionOfrecida === versionNueva || !state.ready || q('.nube-hoja')) return;
+  versionOfrecida = versionNueva;
+  app.insertAdjacentHTML('beforeend', `<div class="nube-hoja actualizar" role="dialog" aria-modal="true" aria-labelledby="ver-titulo">
+    <div class="glass card nube-caja">
+      <h2 id="ver-titulo">Hay una actualización</h2>
+      <p>Hydra ${versionNueva.replace(/[^\d.]/g, '')} ya está lista. ¿Querés instalarla? Tu racha y tus datos se quedan como están.</p>
+      <a class="primary" href="${APK_URL}" target="_blank" rel="noopener" data-action="versionNo">Instalar</a>
+      <button type="button" class="nube-boton" data-action="versionNo">Más tarde</button>
+    </div></div>`);
+}
 
 /* ---------- Cálculos ---------- */
 
@@ -761,9 +777,9 @@ function paintNube() {
   const rec = q('.recuperar[data-estado]');
   if (rec && rec.dataset.estado !== (Nube.estado || '')) abrirRecuperar();
   const preguntar = state.ready && Nube.estado === undefined && route() === 'hoy';
-  let hoja = q('.nube-hoja:not(.recuperar):not(.politica):not(.mensaje)');
+  let hoja = q('.nube-hoja:not(.recuperar):not(.politica):not(.mensaje):not(.actualizar)');
   if (!preguntar) { cerrarHoja(hoja); return; }
-  if (hoja || q('.recuperar')) return;
+  if (hoja || q('.recuperar') || q('.actualizar')) return;
   app.insertAdjacentHTML('beforeend', `<div class="nube-hoja" role="dialog" aria-modal="true" aria-labelledby="nube-titulo">
     <div class="glass card nube-caja">
       <h2 id="nube-titulo">Únete a la racha</h2>
@@ -818,13 +834,10 @@ function rachaContenido() {
   const n = juntos.n;
   const hoy = dayKey(new Date());
   const yo = today();
-  // Una cápsula de agua por persona; la línea punteada es lo que pide el día.
-  const ola = (clase) => `<svg class="${clase}" viewBox="0 0 720 14" preserveAspectRatio="none"><path d="M0 7${'q30-10 60 0t60 0'.repeat(6)}V14H0Z"/></svg>`;
-  const vaso = (quien, ml, meta, sinDatos) => {
+  const fila = (quien, ml, meta) => {
     const pct = meta ? Math.round((ml / meta) * 100) : 0;
-    return `<figure><div class="vaso">${pct ? `<div class="agua" style="height:calc(${Math.min(100, pct)}% + 120px)">${ola('atras')}${ola('')}<i></i><i></i><i></i></div>` : ''}
-      <span class="linea" style="bottom:${RACHA_DUO * 100}%"></span><b>${quien}</b><small>${pct} %</small></div>
-      <figcaption>${sinDatos ? 'Sin agua hoy' : `${fmt(ml)} de ${fmt(meta)} ml`}</figcaption></figure>`;
+    return `<div class="racha-fila"><span>${quien}</span><b>${pct} %</b><small>${fmt(ml)} de ${fmt(meta)} ml</small>
+      <div class="racha-barra"><div style="width:${Math.min(100, pct)}%"></div></div></div>`;
   };
   const semana = [...Array(7)].map((_, i) => {
     const d = addDays(new Date(), i - 6);
@@ -845,7 +858,7 @@ function rachaContenido() {
       <small>El día cuenta cuando cada uno toma el 60 % de su meta.</small>
       ${escudos(juntos)}
     </div>
-    <div class="glass card vasos">${vaso(escapar(Nube.nombre || 'Vos'), yo.ml, yo.goal)}${o.dia === hoy ? vaso(nombre, o.ml, o.meta) : vaso(nombre, 0, o.meta, true)}</div>
+    <div class="glass card">${fila('Vos', yo.ml, yo.goal)}${o.dia === hoy ? fila(nombre, o.ml, o.meta) : `<p class="note">${nombre} todavía no registró agua hoy.</p>`}</div>
     <div class="glass card racha-semana">${semana}</div>
     <button type="button" class="primary" data-action="pellizcar">Pellizcar a ${nombre}</button>
     <p class="note" style="text-align:center" data-pellizco-aviso>${Nube.instantaneo ? 'Le llega como notificación, aunque tenga Hydra cerrada.' : 'Lo verá en cuanto abra Hydra.'}</p>
@@ -863,43 +876,6 @@ function historialPellizcos(nombre) {
     : '<p class="note">Todavía no hubo ninguno.</p>'}</div>`;
 }
 
-// El agua de las cápsulas sigue al teléfono como un líquido: tiene inercia, se pasa de largo,
-// vuelve a balancearse hasta calmarse, y se encrespa si se lo sacude.
-let giroActivo = false, giroMeta = 0, giro = 0, giroVel = 0, agite = 0, cuadro = 0, antes = 0;
-function moverAgua(t) {
-  const dt = Math.min(.033, (t - antes) / 1000 || .016);
-  antes = t;
-  giroVel += ((giroMeta - giro) * 42 - giroVel * 3.2) * dt; // resorte poco amortiguado
-  giro += giroVel * dt;
-  agite *= Math.exp(-1.6 * dt);
-  const alto = 1 + Math.min(2.2, agite + Math.abs(giroVel) / 45);
-  const vasos = document.querySelectorAll('.vasos');
-  vasos.forEach((v) => {
-    v.style.setProperty('--giro', `${giro.toFixed(2)}deg`);
-    v.style.setProperty('--oleaje', alto.toFixed(2));
-  });
-  const quieto = Math.abs(giroVel) < .2 && Math.abs(giroMeta - giro) < .2 && agite < .03;
-  cuadro = quieto || !vasos.length ? 0 : requestAnimationFrame(moverAgua);
-}
-function inclinarAgua(e) {
-  if (!document.querySelector('.vasos')) { removeEventListener('devicemotion', inclinarAgua); giroActivo = false; return; }
-  const g = e.accelerationIncludingGravity;
-  if (!g || g.x === null) return;
-  // Con el teléfono acostado no hay un "abajo" claro: el agua queda derecha.
-  giroMeta = Math.hypot(g.x, g.y) < 3 ? 0 : Math.max(-28, Math.min(28, Math.atan2(g.x, g.y) * 180 / Math.PI));
-  const a = e.acceleration;
-  if (a && a.x !== null) {
-    const fuerza = Math.hypot(a.x, a.y, a.z);
-    if (fuerza > 1.5) { agite = Math.min(2, agite + fuerza / 40); giroVel += a.x * 1.5; }
-  }
-  if (!cuadro && (Math.abs(giroMeta - giro) > .4 || agite > .05)) { antes = performance.now(); cuadro = requestAnimationFrame(moverAgua); }
-}
-function seguirInclinacion() {
-  if (giroActivo || !q('.vasos') || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  giroActivo = true;
-  addEventListener('devicemotion', inclinarAgua);
-}
-
 // La racha se cortó (no quedaban protectores) y todavía no se empezó otra.
 function rachaCortada(n, suyos) {
   const hoy = dayKey(new Date());
@@ -911,7 +887,6 @@ function paintRacha() {
   if (hueco) {
     const html = rachaContenido();
     if (hueco.dataset.html !== html) { hueco.innerHTML = html; hueco.dataset.html = html; }
-    seguirInclinacion();
   }
   const llegado = Nube.pellizcoNuevo();
   if (!llegado) return;
@@ -923,6 +898,10 @@ function paintRacha() {
   app.append(aviso);
   navigator.vibrate?.([80, 60, 80]);
   setTimeout(() => aviso.remove(), 6000);
+}
+function avisoPellizco(texto) {
+  const a = q('[data-pellizco-aviso]');
+  if (a) a.textContent = texto;
 }
 const FRASES_PELLIZCO = ['¡Tomá agua!', 'Un vasito por mí', 'Cuidemos la racha'];
 function abrirPellizco() {
@@ -1279,6 +1258,7 @@ const actions = {
     return false;
   },
   politicaAbrir: () => { abrirPolitica(); return false; },
+  versionNo: () => { cerrarHoja(q('.actualizar')); paintNube(); return false; },
   politicaNo: () => { cerrarHoja(q('.politica')); return false; },
   codigoAbrir: () => {
     hojaRecuperar('Mi código de recuperación', `<p>Elegí uno que recuerdes, de 4 a 12 letras o números.</p>${campoCodigo}
@@ -1333,18 +1313,16 @@ const actions = {
   pellizcar: () => { abrirPellizco(); return false; },
   pellizcoNo: () => { cerrarHoja(q('.mensaje')); return false; },
   frasePellizco: (v) => { q('[data-mensaje]').value = v; return false; },
-  enviarPellizco: (v, b) => {
-    const aviso = q('[data-pel-aviso]');
-    b.disabled = true;
-    aviso.textContent = 'Enviando…';
-    Nube.pellizcar(q('[data-mensaje]').value).then((ok) => {
-      if (ok) flotar(q('[data-action="pellizcar"]'), 'corazon', 14);
-      if (!ok) { b.disabled = false; aviso.textContent = 'No se pudo enviar. Revisá internet.'; return; }
-      cerrarHoja(q('.mensaje'));
-      paintRacha(); // para que aparezca en el historial
-      const a = q('[data-pellizco-aviso]');
-      if (a) a.textContent = ok === 'ya' ? '¡Pellizco enviado! Ya le sonó el teléfono.' : 'Pellizco guardado. Lo verá al abrir Hydra.';
-    });
+  // Interfaz optimista: se da por enviado al tocar y el servidor trabaja por detrás.
+  enviarPellizco: () => {
+    const mensaje = q('[data-mensaje]').value;
+    cerrarHoja(q('.mensaje'));
+    const boton = q('[data-action="pellizcar"]');
+    if (boton) flotar(boton, 'corazon', 14);
+    const envio = Nube.pellizcar(mensaje); // ya queda anotado en el historial
+    paintRacha();
+    avisoPellizco('¡Pellizco enviado!');
+    envio.then((ok) => { if (!ok) avisoPellizco('Sin internet: se lo mandamos apenas vuelva. Lo verá al abrir Hydra.'); });
     return false;
   },
   // Solo para retirar el código antes de tener compañero.
@@ -1365,20 +1343,15 @@ const actions = {
     Nube.dejar().then(() => { dejando = false; paintNube(); });
     return false;
   },
-  rachaNueva: (v, b) => {
-    const suyos = (Nube.otro?.logrados || '').split(',');
-    const ultimo = rachaCortada(0, suyos);
-    b.disabled = true;
-    // El aviso se guarda solo si el pellizco salió; si no, el botón queda para reintentar.
-    Nube.pellizcar('¡Empecemos una racha nueva!').then((ok) => {
-      if (!ok) { b.disabled = false; b.textContent = 'Sin internet. Reintentar'; return; }
-      if (ultimo) localStorage.setItem('hydra:rachaNueva', ultimo);
-      paintRacha();
-    });
+  rachaNueva: () => {
+    const ultimo = rachaCortada(0, (Nube.otro?.logrados || '').split(','));
+    if (ultimo) localStorage.setItem('hydra:rachaNueva', ultimo);
+    Nube.pellizcar('¡Empecemos una racha nueva!'); // si no hay internet, sube solo cuando vuelva
+    paintRacha();
+    avisoPellizco('¡Pellizco enviado!');
     return false;
   }
 };
-
 app.addEventListener('click', (e) => {
   const button = e.target.closest('[data-action]');
   if (!button || button.disabled) return;
